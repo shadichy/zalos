@@ -27,6 +27,12 @@ jobs:
       QT_STAMP_LIN: 202611180427
       NDK_ZIP: android-ndk-r30-linux.zip
       SYSROOT: /opt/zalos-android-sysroot
+      # Fixed paths so cache-hit runs (which skip the download steps) still
+      # have them set.
+      QT_ANDROID: /opt/qt-android-6.12.1
+      QT_HOST: /opt/qt-host
+      ANDROID_NDK_ROOT: /opt/android-ndk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
 
@@ -59,7 +65,6 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-36" "build-tools;37.0.0" >/dev/null
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
 
       - name: Download NDK r30
         if: steps.cache.outputs.cache-hit != 'true'
@@ -70,7 +75,6 @@ jobs:
             mkdir -p /tmp/ndkx && unzip -q /tmp/ndk.zip -d /tmp/ndkx
             mv /tmp/ndkx/android-ndk-r30* /opt/android-ndk
           fi
-          echo "ANDROID_NDK_ROOT=/opt/android-ndk" >> "$GITHUB_ENV"
 
       - name: Download Qt (desktop host tools + Android target libs)
         if: steps.cache.outputs.cache-hit != 'true'
@@ -95,8 +99,6 @@ jobs:
           for m in qtmultimedia qtwebsockets; do
             fetch "$AND/qt.qt6.${QT_VER//./}.addons.$m.android_arm64_v8a/${QT_VER}-0-${QT_STAMP_AND}$m-MacOS-MacOS_15-Clang-Android-Android_ANY-ARM64.7z" /opt/qt-android-$QT_VER
           done
-          echo "QT_ANDROID=/opt/qt-android-$QT_VER" >> "$GITHUB_ENV"
-          echo "QT_HOST=/opt/qt-host" >> "$GITHUB_ENV"
 
       - name: Build sysroot (openssl/zlib/xz/zstd/openh264/opus)
         if: steps.cache.outputs.cache-hit != 'true'
@@ -104,8 +106,6 @@ jobs:
 
       - name: Configure
         run: |
-          export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
-          export ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-/opt/android-ndk}
           export PKG_CONFIG_PATH=$SYSROOT/lib/pkgconfig
           export PKG_CONFIG_LIBDIR=$SYSROOT/lib/pkgconfig
           "$QT_ANDROID/bin/qt-cmake" -B build-android -S . -G Ninja \
@@ -132,8 +132,6 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
-          export ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-/opt/android-ndk}
           cmake --build build-android -j$(nproc) 2>&1 | tee build-android-ci.log
 
       - name: Surface build errors

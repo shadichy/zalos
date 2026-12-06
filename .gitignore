@@ -46,4 +46,4 @@ build-host/
 build-android.log
 build-android.pid
 *.log
-build-ci/
+build-ci*/
