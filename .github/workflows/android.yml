@@ -89,6 +89,7 @@ jobs:
 
       - name: Configure
         run: |
+          set -o pipefail
           export PKG_CONFIG_PATH=$SYSROOT/lib/pkgconfig
           export PKG_CONFIG_LIBDIR=$SYSROOT/lib/pkgconfig
           "$QT_ANDROID/bin/qt-cmake" -B build-android -S . -G Ninja \
@@ -99,7 +100,12 @@ jobs:
             -DBUILD_TESTING=OFF \
             -DZALOS_QML_AOT=OFF \
             -DZALOS_OPUS_PREBUILT_LIB=$SYSROOT/lib/libopus.a \
-            -DCMAKE_FIND_ROOT_PATH="$SYSROOT;$QT_ANDROID"
+            -DCMAKE_FIND_ROOT_PATH="$SYSROOT;$QT_ANDROID" 2>&1 | tee "$GITHUB_WORKSPACE/build-ci-configure.log" || {
+            echo "::error::CONFIGURE FAILED"
+            grep -iEn "error|fatal|Could NOT|not found|CMake Error" "$GITHUB_WORKSPACE/build-ci-configure.log" | head -15 | while IFS= read -r l; do echo "::error::$l"; done
+            tail -n 12 "$GITHUB_WORKSPACE/build-ci-configure.log" | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
           echo "::notice::configure ok"
 
 
