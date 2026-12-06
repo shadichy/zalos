@@ -145,7 +145,8 @@ jobs:
 
       - name: Publish devel pre-release (non-tag builds)
         if: github.ref_type != 'tag'
-        env: {GH_TOKEN: ${{ github.token }}}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete devel --yes 2>/dev/null || true
           gh release create devel "$APK" \
@@ -156,7 +157,8 @@ jobs:
 
       - name: Publish tag release
         if: github.ref_type == 'tag'
-        env: {GH_TOKEN: ${{ github.token }}}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" "$APK" \
             --verify-tag --title "$GITHUB_REF_NAME — Android APK" \
