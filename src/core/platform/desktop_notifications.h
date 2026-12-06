@@ -34,6 +34,10 @@ public:
     QStringList actionList(const Request& request) const;
 
     void setCapabilitiesForTesting(const QStringList& caps) { m_capabilities = caps; }
+
+    // Android only: dispatches a notification action arriving via the JNI
+    // bridge (PlatformBridge.notifyAction) to the normal actionInvoked path.
+    void invokeAction(uint id, const QString& action) { onActionInvoked(id, action); }
     void registerForTesting(const QString& key, uint id) { remember(key, id); }
     void invokeForTesting(uint id, const QString& action) { onActionInvoked(id, action); }
     void replyForTesting(uint id, const QString& text) { onReplied(id, text); }

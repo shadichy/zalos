@@ -41,3 +41,8 @@ build-call*/
 build-asan/
 build-tsan/
 build-cov/
+build-android/
+build-host/
+build-android.log
+build-android.pid
+*.log

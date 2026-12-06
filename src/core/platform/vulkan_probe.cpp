@@ -194,6 +194,12 @@ Result probe(const QString& platform) {
 }
 
 bool runSubprocess(const QString& platform, int timeoutMs) {
+#ifdef ZALOS_PLATFORM_ANDROID
+    // No GPU vulkan probe subprocess on Android; probe in-process only.
+    Q_UNUSED(platform)
+    Q_UNUSED(timeoutMs)
+    return false;
+#else
     char exe[4096];
     const ssize_t n = ::readlink("/proc/self/exe", exe, sizeof(exe) - 1);
     if (n <= 0) return false;
@@ -214,6 +220,7 @@ bool runSubprocess(const QString& platform, int timeoutMs) {
     ::kill(pid, SIGKILL);
     ::waitpid(pid, nullptr, 0);
     return false;
+#endif
 }
 
 QString cacheKey(const QString& platform) {

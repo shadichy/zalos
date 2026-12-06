@@ -1,5 +1,8 @@
 #include "storage_manager.h"
 #include "fs/file_utils.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "android/android_bridge.h"
+#endif
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -93,7 +96,15 @@ QString StorageManager::directory(const QString& key) {
     if (key == "downloads") {
         const QString chosen = QSettings().value(QStringLiteral("settings/downloadDir")).toString();
         if (!chosen.isEmpty() && QFileInfo(chosen).isDir()) return chosen;
+#ifdef ZALOS_PLATFORM_ANDROID
+        // Scoped storage: public Download/ is not directly writable; use the
+        // app-specific external dir (visible in file managers, no permission).
+        QString base = Android::externalFilesDir(QStringLiteral("Download"));
+        if (base.isEmpty()) base = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+        return QDir(base).filePath("Zalos");
+#else
         return QDir(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)).filePath("Zalos");
+#endif
     }
     return {};
 }

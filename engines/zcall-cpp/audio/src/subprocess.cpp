@@ -105,6 +105,9 @@ bool writeAll(int fd, const void* data, size_t n) {
 }
 
 std::unique_ptr<Process> Process::spawn(const std::vector<std::string>& argv, const Options& options, std::string* error) {
+#ifdef ZALOS_PLATFORM_ANDROID
+    if (auto p = spawnAndroidAudio(argv, options, error)) return p;
+#endif
     Exec exec;
     if (!exec.prepare(argv, false, error)) return nullptr;
     int inPipe[2] = {-1, -1};
@@ -160,6 +163,7 @@ std::unique_ptr<Process> Process::spawn(const std::vector<std::string>& argv, co
 }
 
 Process::~Process() {
+    if (m_virtual) { m_reaped = true; }
     if (!m_reaped && m_pid > 0) {
         kill();
         wait(1000);
@@ -186,6 +190,7 @@ void Process::terminate() {
 }
 
 void Process::kill() {
+    if (m_virtual) return;
     if (!m_reaped && m_pid > 0) ::kill(m_pid, SIGKILL);
 }
 

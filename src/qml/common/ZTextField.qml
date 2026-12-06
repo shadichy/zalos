@@ -38,6 +38,7 @@ T.TextField {
     }
     TapHandler {
         acceptedButtons: Qt.RightButton
+        enabled: !mainWindow.isMobile
         onTapped: function(point) {
             if (editMenuLoader.item) {
                 const menu = editMenuLoader.item as ZEditMenu;

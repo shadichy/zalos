@@ -1,0 +1,164 @@
+name: android
+
+# Android APK CI: builds the app and publishes the APK to GitHub Releases.
+# - pushes to `android` (and any non-tag run): replaces the rolling "devel"
+#   pre-release, deleting the previous one first.
+# - tag pushes (v*): creates a normal release for the tag.
+on:
+  push:
+    branches: [android]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      QT_VER: 6.12.1
+      QT_STAMP_AND: 202611180426
+      QT_STAMP_LIN: 202611180427
+      NDK_ZIP: android-ndk-r30-linux.zip
+      SYSROOT: /opt/zalos-android-sysroot
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full patchelf ninja-build meson pkg-config
+
+      - name: Restore toolchain caches
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /opt/qt-host
+            /opt/qt-android-6.12.1
+            /opt/android-ndk
+            /opt/zalos-android-sysroot
+          key: android-deps-qt6.12.1-ndk-r30-${{ hashFiles('packaging/android/build-sysroot.sh') }}
+
+      - name: Android SDK packages
+        if: steps.cache.outputs.cache-hit != 'true' || true
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;37.0.0" >/dev/null
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+      - name: Download NDK r30
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          [ -d /opt/android-ndk ] && exit 0
+          curl -fL --retry 3 -o /tmp/$NDK_ZIP \
+            "https://dl.google.com/android/repository/$NDK_ZIP"
+          7z x -o/tmp/ndk /tmp/$NDK_ZIP >/dev/null
+          mv /tmp/ndk/android-ndk-r30 /opt/android-ndk
+          echo "ANDROID_NDK_ROOT=/opt/android-ndk" >> "$GITHUB_ENV"
+
+      - name: Download Qt (desktop host tools + Android target libs)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          BASE=https://master.qt.io/online/qtsdkrepository
+          AND=$BASE/all_os/android/qt6_${QT_VER//./}/qt6_${QT_VER//./}_arm64_v8a
+          LIN=$BASE/linux_x64/desktop/qt6_${QT_VER//./}/qt6_${QT_VER//./}/qt.qt6.${QT_VER//./}.linux_gcc_64
+
+          mkdir -p /opt/qt-host /opt/qt-android-$QT_VER
+          fetch() { curl -fL --retry 3 -o /tmp/pkg.7z "$1" && 7z x -y -o"$2" /tmp/pkg.7z >/dev/null; }
+
+          # Host (linux x86_64 desktop: moc/rcc/lrelease + cmake configs)
+          for m in qtbase qtdeclarative qttools; do
+            fetch "$LIN/6.$QT_STAMP_LIN$m-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64.7z" /opt/qt-host
+          done
+
+          # Target (android arm64-v8a; base set includes qtsvg/translations)
+          A="$AND/qt.qt6.${QT_VER//./}.android_arm64_v8a"
+          for m in qtbase qtsvg qtdeclarative qttools qttranslations; do
+            fetch "$A/6.$QT_STAMP_AND$m-MacOS-MacOS_15-Clang-Android-Android_ANY-ARM64.7z" /opt/qt-android-$QT_VER
+          done
+          for m in qtmultimedia qtwebsockets; do
+            fetch "$AND/qt.qt6.${QT_VER//./}.addons.$m.android_arm64_v8a/6.$QT_STAMP_AND$m-MacOS-MacOS_15-Clang-Android-Android_ANY-ARM64.7z" /opt/qt-android-$QT_VER
+          done
+          echo "QT_ANDROID=/opt/qt-android-$QT_VER" >> "$GITHUB_ENV"
+          echo "QT_HOST=/opt/qt-host" >> "$GITHUB_ENV"
+
+      - name: Build sysroot (openssl/zlib/xz/zstd/openh264/opus)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: ./packaging/android/build-sysroot.sh
+
+      - name: Configure
+        run: |
+          export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
+          export ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-/opt/android-ndk}
+          export PKG_CONFIG_PATH=$SYSROOT/lib/pkgconfig
+          export PKG_CONFIG_LIBDIR=$SYSROOT/lib/pkgconfig
+          "$QT_ANDROID/bin/qt-cmake" -B build-android -S . -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-26 \
+            -DQT_HOST_PATH="$QT_HOST" \
+            -DBUILD_TESTING=OFF \
+            -DZALOS_QML_AOT=OFF \
+            -DZALOS_OPUS_PREBUILT_LIB=$SYSROOT/lib/libopus.a \
+            -DCMAKE_FIND_ROOT_PATH="$SYSROOT;$QT_ANDROID"
+
+      - name: Build
+        run: |
+          export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
+          export ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-/opt/android-ndk}
+          cmake --build build-android -j$(nproc)
+
+      - name: Sign APK
+        run: |
+          APKS=build-android/android-build/build/outputs/apk/release
+          STAMP=$(date +%Y%m%d)
+          SHA=${GITHUB_SHA::7}
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            OUT="zalos-${GITHUB_REF_NAME}-android-arm64.apk"
+          else
+            OUT="zalos-devel-$SHA-android-arm64.apk"
+          fi
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
+            --ks packaging/android/keystore/debug.keystore \
+            --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android \
+            --out "$OUT" "$APKS/android-build-release-unsigned.apk"
+          echo "APK=$OUT" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: ${{ env.APK }}
+
+      - name: Publish devel pre-release (non-tag builds)
+        if: github.ref_type != 'tag'
+        env: {GH_TOKEN: ${{ github.token }}}
+        run: |
+          gh release delete devel --yes 2>/dev/null || true
+          gh release create devel "$APK" \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "devel — Android APK" \
+            --notes "Rolling Android build of \`android\` @ $GITHUB_SHA.
+          Debug-signed (packaging/android/keystore/debug.keystore)."
+
+      - name: Publish tag release
+        if: github.ref_type == 'tag'
+        env: {GH_TOKEN: ${{ github.token }}}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$APK" \
+            --verify-tag --title "$GITHUB_REF_NAME — Android APK" \
+            --notes "Android (arm64-v8a) build of $GITHUB_REF_NAME.
+          Debug-signed (packaging/android/keystore/debug.keystore)."

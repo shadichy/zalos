@@ -1,6 +1,9 @@
 #include "network/epoch_time.h"
 #include "call_bridge.h"
 #include "platform/multimedia_support.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_platform.h"
+#endif
 
 #include "h264_codec.h"
 #include "peer_video.h"
@@ -86,6 +89,15 @@ QProcessEnvironment CallBridge::engineEnvironment(QProcessEnvironment base, cons
     base.insert(QStringLiteral("ZCALL_TOKEN"), token);
     base.insert(QStringLiteral("ZCALL_UI_TOKEN"), uiToken);
     base.insert(QStringLiteral("ZCALL_RECORD_DIR"), recordingFolder());
+#ifdef ZALOS_PLATFORM_ANDROID
+    const QString libDir = Platform::Android::nativeLibraryDir();
+    base.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+    base.insert(QStringLiteral("QT_PLUGIN_PATH"), libDir);
+    base.insert(QStringLiteral("QT_LOGGING_RULES"), QStringLiteral("*.debug=false"));
+    base.insert(QStringLiteral("LD_LIBRARY_PATH"), libDir);
+    base.insert(QStringLiteral("HOME"), QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    base.insert(QStringLiteral("TMPDIR"), QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
+#endif
     return base;
 }
 
@@ -275,6 +287,11 @@ void CallBridge::requestKeyFrame(const QString& why, int src) {
 }
 
 QString CallBridge::findEngine() {
+#ifdef ZALOS_PLATFORM_ANDROID
+    const QString libDir = Platform::Android::nativeLibraryDir();
+    const QString candidate = libDir + QStringLiteral("/libzalos-call.so");
+    return QFileInfo(candidate).isExecutable() ? candidate : QString();
+#else
     const QString app = QCoreApplication::applicationDirPath();
     QStringList candidates{app + QStringLiteral("/../libexec/zalos/zalos-call")};
 #ifdef ZALOS_CALL_BUILD_PATH
@@ -284,11 +301,16 @@ QString CallBridge::findEngine() {
         if (QFileInfo(candidate).isExecutable()) return QDir::cleanPath(candidate);
     }
     return {};
+#endif
 }
 
 QString CallBridge::audioEngineFor(const QString& callEnginePath) {
     if (callEnginePath.isEmpty()) return {};
+#ifdef ZALOS_PLATFORM_ANDROID
+    const QString candidate = QFileInfo(callEnginePath).absolutePath() + QStringLiteral("/libzalos-call-audio.so");
+#else
     const QString candidate = QFileInfo(callEnginePath).absolutePath() + QStringLiteral("/zalos-call-audio");
+#endif
     return QFileInfo(candidate).isExecutable() ? candidate : QString();
 }
 

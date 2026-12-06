@@ -106,6 +106,9 @@ context.modules = [
 }
 
 bool pulseRunning() {
+#ifdef ZALOS_PLATFORM_ANDROID
+    return true; // the Android backend serves parec/pacat via AAudio
+#endif
     if (PulseApi::available()) return PulseApi::isRunning();
     const RunResult r = run({"pactl", "info"}, 3000);
     return r.ok() && r.exitCode == 0;

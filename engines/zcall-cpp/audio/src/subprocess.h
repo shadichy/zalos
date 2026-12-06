@@ -33,6 +33,10 @@ public:
     };
 
     static std::unique_ptr<Process> spawn(const std::vector<std::string>& argv, const Options& options, std::string* error);
+#ifdef ZALOS_PLATFORM_ANDROID
+    // Builds an in-process AAudio-backed pseudo-process for parec/pacat.
+    static std::unique_ptr<Process> spawnAndroidAudio(const std::vector<std::string>& argv, const Options& options, std::string* error);
+#endif
     ~Process();
 
     int stdinFd() const { return m_in; }
@@ -52,6 +56,7 @@ private:
     int m_in{-1};
     int m_out{-1};
     bool m_reaped{false};
+    bool m_virtual{false}; // Android AAudio-backed pseudo-process (no real pid)
 };
 
 bool readExact(int fd, void* buffer, size_t n);

@@ -1,4 +1,7 @@
 #include "file_utils.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_platform.h"
+#endif
 #include <QDir>
 #include <QCoreApplication>
 
@@ -77,6 +80,10 @@ QString FileUtils::urlLauncher() {
 
 bool FileUtils::openUrlDetached(const QString& url, const QString& failureFile) {
     if (url.isEmpty()) return false;
+#ifdef ZALOS_PLATFORM_ANDROID
+    Q_UNUSED(failureFile)
+    return QDesktopServices::openUrl(QUrl(url));
+#else
     const QString launcher = urlLauncher();
     const QString sh = QStandardPaths::findExecutable(QStringLiteral("sh"));
     if (launcher.isEmpty() || sh.isEmpty()) return false;
@@ -90,10 +97,14 @@ bool FileUtils::openUrlDetached(const QString& url, const QString& failureFile) 
     proc.setStandardOutputFile(QProcess::nullDevice());
     proc.setStandardErrorFile(QProcess::nullDevice());
     return proc.startDetached();
+#endif
 }
 
 bool FileUtils::openLocalPath(const QString& path) {
     if (path.isEmpty()) return false;
+#ifdef ZALOS_PLATFORM_ANDROID
+    return Platform::Android::openPath(path);
+#else
     if (!sandboxed()) {
         const QString xdgOpen = QStandardPaths::findExecutable(QStringLiteral("xdg-open"));
         if (!xdgOpen.isEmpty()) {
@@ -108,6 +119,7 @@ bool FileUtils::openLocalPath(const QString& path) {
         }
     }
     return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+#endif
 }
 
 }
