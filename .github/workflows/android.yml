@@ -69,7 +69,10 @@ jobs:
           mkdir -p /opt/qt-host /opt/qt-android-$QT_VER
           fetch() { curl -fL --retry 3 -o /tmp/pkg.7z "$1" && 7z x -y -o"$2" /tmp/pkg.7z >/dev/null; }
 
-          # Host (linux x86_64 desktop: moc/rcc/lrelease + cmake configs)
+          # Host (linux x86_64 desktop: moc/rcc/lrelease + cmake configs).
+          # The RHEL-built host tools (qmlimportscanner...) link a pinned ICU
+          # (libicui18n.so.73) that ships as its own repository package.
+          fetch "$LIN/${QT_VER}-0-${QT_STAMP_LIN}icu-linux-Rhel8.6-x86_64.7z" /opt/qt-host
           for m in qtbase qtdeclarative qttools; do
             fetch "$LIN/${QT_VER}-0-${QT_STAMP_LIN}$m-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64.7z" /opt/qt-host
           done
@@ -90,6 +93,7 @@ jobs:
       - name: Configure
         run: |
           set -o pipefail
+          export LD_LIBRARY_PATH="$QT_HOST/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export PKG_CONFIG_PATH=$SYSROOT/lib/pkgconfig
           export PKG_CONFIG_LIBDIR=$SYSROOT/lib/pkgconfig
           "$QT_ANDROID/bin/qt-cmake" -B build-android -S . -G Ninja \
@@ -112,6 +116,7 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
+          export LD_LIBRARY_PATH="$QT_HOST/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           cmake --build build-android -j$(nproc) 2>&1 | tee "$GITHUB_WORKSPACE/build-ci-build.log" || {
             echo "::error::BUILD FAILED"
             grep -iEn "FAILED:|error:|FAILURE:|ninja: build stopped|what went wrong" "$GITHUB_WORKSPACE/build-ci-build.log" | head -20 | while IFS= read -r l; do echo "::error::$l"; done
