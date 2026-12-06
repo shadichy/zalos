@@ -42,7 +42,7 @@ jobs:
 
       - name: Restore toolchain caches
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             /opt/qt-host
@@ -50,6 +50,8 @@ jobs:
             /opt/android-ndk
             /opt/zalos-android-sysroot
           key: android-deps-qt6.12.1-ndk-r30-${{ hashFiles('packaging/android/build-sysroot.sh') }}
+          restore-keys: |
+            android-deps-qt6.12.1-ndk-r30-
 
       - name: Android SDK packages
         if: steps.cache.outputs.cache-hit != 'true' || true
@@ -116,11 +118,29 @@ jobs:
             -DZALOS_OPUS_PREBUILT_LIB=$SYSROOT/lib/libopus.a \
             -DCMAKE_FIND_ROOT_PATH="$SYSROOT;$QT_ANDROID"
 
+      - name: Save toolchain caches (even on failure)
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /opt/qt-host
+            /opt/qt-android-6.12.1
+            /opt/android-ndk
+            /opt/zalos-android-sysroot
+          key: android-deps-qt6.12.1-ndk-r30-${{ hashFiles('packaging/android/build-sysroot.sh') }}
+
       - name: Build
         run: |
+          set -o pipefail
           export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
           export ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-/opt/android-ndk}
-          cmake --build build-android -j$(nproc)
+          cmake --build build-android -j$(nproc) 2>&1 | tee build-android-ci.log
+
+      - name: Surface build errors
+        if: failure()
+        run: |
+          grep -E "FAILED:|error:" build-android-ci.log | sort -u | head -20 |
+            while IFS= read -r line; do echo "::error::$line"; done
 
       - name: Sign APK
         run: |
