@@ -96,6 +96,8 @@ Rectangle {
             }
             TapHandler {
                 acceptedButtons: Qt.RightButton
+
+                enabled: !mainWindow.isMobile
                 onTapped: (point) => inChatSearchInputEditMenu.openAt(point.position)
             }
             objectName: "inChatSearchInput"

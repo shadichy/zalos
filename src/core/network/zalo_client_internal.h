@@ -57,12 +57,14 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QUrl>
+#ifndef ZALOS_PLATFORM_ANDROID
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusReply>
 #include <QDBusVariant>
+#endif
 #include <QJsonDocument>
 #include <QVariantMap>
 #include <QFile>

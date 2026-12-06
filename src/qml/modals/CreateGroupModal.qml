@@ -209,6 +209,8 @@ Item {
                         }
                         TapHandler {
                             acceptedButtons: Qt.RightButton
+
+                            enabled: !mainWindow.isMobile
                             onTapped: (point) => groupNameInputEditMenu.openAt(point.position)
                         }
                         anchors.fill: parent
@@ -273,6 +275,8 @@ Item {
                         }
                         TapHandler {
                             acceptedButtons: Qt.RightButton
+
+                            enabled: !mainWindow.isMobile
                             onTapped: (point) => memberSearchInputEditMenu.openAt(point.position)
                         }
                         Layout.fillWidth: true

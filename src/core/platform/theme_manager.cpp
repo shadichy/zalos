@@ -8,6 +8,7 @@
 #include <QFontDatabase>
 #include <QRawFont>
 #include <QProcessEnvironment>
+#ifndef ZALOS_PLATFORM_ANDROID
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
@@ -15,6 +16,8 @@
 #include <QDBusPendingReply>
 #include <QDBusVariant>
 #include <QDBusArgument>
+#endif
+#include <QStyleHints>
 #include <QPointer>
 #include <QPalette>
 #include <QFile>
@@ -685,7 +688,12 @@ void ThemeManager::setInterfaceScalePercent(int pct) {
 }
 
 void ThemeManager::recomputeUiScale() {
-    const int nextEff = m_configuredScale;
+    int nextEff = m_configuredScale;
+#ifdef ZALOS_PLATFORM_ANDROID
+    // The desktop layout is width-budgeted (e.g. a dp(368) sidebar); scaling
+    // above 100% overflows a phone screen. Allow shrinking only.
+    if (nextEff > 100) nextEff = 100;
+#endif
     const qreal nextUi = nextEff / 100.0;
     const bool changed = (m_effectiveScale != nextEff) || (std::abs(m_uiScale - nextUi) > 0.0001);
     m_effectiveScale = nextEff;
@@ -1234,6 +1242,7 @@ void ThemeManager::initSystemThemeDetection() {
     detectKdeTheme();
     detectSystemAccentColor();
 
+#ifndef ZALOS_PLATFORM_ANDROID
     QDBusConnection::sessionBus().connect(
         "org.freedesktop.portal.Desktop",
         "/org/freedesktop/portal/desktop",
@@ -1242,6 +1251,7 @@ void ThemeManager::initSystemThemeDetection() {
         this,
         SLOT(onPortalSettingChanged(QString, QString, QDBusVariant))
     );
+#endif
 
     watchKdeGlobals();
     if (m_isGtkEnv && !isKdeSession()) watchGtkConfigs();
@@ -1370,9 +1380,11 @@ void ThemeManager::applySystemAccentColor(const QColor& detectedAccent) {
 namespace {
 
 QVariant unwrapDbusVariant(QVariant v) {
+#ifndef ZALOS_PLATFORM_ANDROID
     for (int i = 0; i < 4 && v.canConvert<QDBusVariant>(); ++i) {
         v = v.value<QDBusVariant>().variant();
     }
+#endif
     return v;
 }
 
@@ -1441,6 +1453,8 @@ bool ThemeManager::portalColorSchemeFromVariant(const QVariant& raw, bool* known
 }
 
 QColor ThemeManager::portalAccentFromVariant(const QVariant& raw) {
+#ifndef ZALOS_PLATFORM_ANDROID
+
     auto colorFromRgb = [](double r, double g, double b) -> QColor {
         if (!std::isfinite(r) || !std::isfinite(g) || !std::isfinite(b)) return QColor();
         if (r < 0.0 || r > 1.0 || g < 0.0 || g > 1.0 || b < 0.0 || b > 1.0) return QColor();
@@ -1467,9 +1481,17 @@ QColor ThemeManager::portalAccentFromVariant(const QVariant& raw) {
         return colorFromRgb(r, g, b);
     }
     return QColor();
+
+#else
+    Q_UNUSED(raw)
+    return QColor();
+#endif
 }
 
+
 void ThemeManager::detectSystemAccentColor() {
+#ifndef ZALOS_PLATFORM_ANDROID
+
     if (!m_systemAccentColor.isValid()) {
         applySystemAccentColor(QColor());
     }
@@ -1500,7 +1522,12 @@ void ThemeManager::detectSystemAccentColor() {
             self->applySystemAccentColor(QColor());
         }
     });
+
+#else
+    if (!m_systemAccentColor.isValid()) applySystemAccentColor(QColor());
+#endif
 }
+
 
 void ThemeManager::detectKdeTheme() {
     QFile file(kdeGlobalsPath());
@@ -1573,6 +1600,8 @@ bool ThemeManager::fallbackLocalDarkMode() {
 }
 
 void ThemeManager::detectGnomeOrPortalTheme() {
+#ifndef ZALOS_PLATFORM_ANDROID
+
     QDBusMessage msg = QDBusMessage::createMethodCall(
         "org.freedesktop.portal.Desktop",
         "/org/freedesktop/portal/desktop",
@@ -1625,7 +1654,13 @@ void ThemeManager::detectGnomeOrPortalTheme() {
             }
         });
     });
+
+#else
+    const auto scheme = QGuiApplication::styleHints()->colorScheme();
+    if (scheme != Qt::ColorScheme::Unknown) applyPortalDarkMode(scheme == Qt::ColorScheme::Dark);
+#endif
 }
+
 
 QString ThemeManager::familyFromFontSpec(const QString& spec) {
     QString s = spec.trimmed();
@@ -1868,6 +1903,8 @@ void ThemeManager::applyWindowButtonLayout(const QString& spec, bool persist) {
 }
 
 void ThemeManager::detectWindowButtonLayout() {
+#ifndef ZALOS_PLATFORM_ANDROID
+
     if (isKdeSession()) return;
     QDBusMessage msg = QDBusMessage::createMethodCall(
         "org.freedesktop.portal.Desktop",
@@ -1898,7 +1935,12 @@ void ThemeManager::detectWindowButtonLayout() {
             self->applyWindowButtonLayout(QString(), false);
         }
     });
+
+#else
+
+#endif
 }
+
 
 QString ThemeManager::resolveFontSpecForTesting(const QString& spec) {
     return pickUiFont({spec});
@@ -1996,6 +2038,8 @@ QStringList ThemeManager::availableFontFamilies() {
 }
 
 void ThemeManager::detectSystemFont() {
+#ifndef ZALOS_PLATFORM_ANDROID
+
     const QString kdeSpec = readKdeFontSpec();
     if (isKdeSession()) {
         applyDetectedFont(pickUiFont({kdeSpec}));
@@ -2025,12 +2069,26 @@ void ThemeManager::detectSystemFont() {
         if (reply.isValid()) portalSpec = unwrapDbusVariant(reply.value().variant()).toString();
         self->applyDetectedFont(pickUiFont({portalSpec, gtkSpec, kdeSpec}));
     });
+
+#else
+
+#endif
 }
+
 
 void ThemeManager::onPortalSettingChanged(const QString& ns, const QString& key) {
+#ifndef ZALOS_PLATFORM_ANDROID
+
     onPortalSettingChanged(ns, key, QDBusVariant());
+
+#else
+    Q_UNUSED(ns)
+    Q_UNUSED(key)
+#endif
 }
 
+
+#ifndef ZALOS_PLATFORM_ANDROID
 void ThemeManager::onPortalSettingChanged(const QString& ns, const QString& key, const QDBusVariant& value) {
     const QVariant raw = value.variant();
     if (key == QLatin1String("color-scheme")) {
@@ -2078,6 +2136,10 @@ void ThemeManager::onPortalSettingChanged(const QString& ns, const QString& key,
     } else if (ns == QLatin1String("org.gnome.desktop.wm.preferences")) {
         detectWindowButtonLayout();
     }
-}
+}#endif
+#else
+
+#endif
+
 
 }

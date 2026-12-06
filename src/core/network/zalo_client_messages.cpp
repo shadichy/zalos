@@ -2,6 +2,9 @@
 #include "zalo_client_internal.h"
 #include "bank_catalog.h"
 #include "platform/app_settings.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_bridge.h"
+#endif
 #include "json_view.h"
 #include "guarded_network_access_manager.h"
 
@@ -2274,10 +2277,19 @@ QString ZaloClient::suggestedMediaFileName(const QString& url) const {
 }
 
 QString ZaloClient::suggestedMediaSaveUrl(const QString& url) const {
+#ifdef ZALOS_PLATFORM_ANDROID
+    // Scoped storage: suggest a name; the SAF SaveFile dialog decides the real
+    // location (write-back goes through the bridge once the download lands).
+    Q_UNUSED(url)
+    return QUrl::fromLocalFile(QDir(Platform::Android::externalFilesDir(QStringLiteral("Download")))
+                                   .filePath(suggestedMediaFileName(url)))
+        .toString();
+#else
     QString dir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
     if (dir.isEmpty() || !QDir(dir).exists()) dir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     if (dir.isEmpty()) dir = QDir::homePath();
     return QUrl::fromLocalFile(QDir(dir).filePath(suggestedMediaFileName(url))).toString();
+#endif
 }
 
 QString ZaloClient::downloadFileUrl(const QString& fileName) const {
@@ -2303,6 +2315,11 @@ void ZaloClient::saveMediaTo(const QString& url, const QString& destinationFileU
                         + (error.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(friendlyError(error))));
             return;
         }
+#ifdef ZALOS_PLATFORM_ANDROID
+        // If dest came from the SAF SaveFile dialog, flush the finished file
+        // into the content:// document the user created.
+        Platform::Android::writeBackSavedFile(dest);
+#endif
         emit notice(L("Đã lưu vào ", "Saved to ") + dest);
     });
 }
@@ -2526,6 +2543,9 @@ void ZaloClient::revealFile(const QString& path) {
         emit notice(L("Không tìm thấy tệp trên máy.", "The file wasn't found on this computer."));
         return;
     }
+#ifdef ZALOS_PLATFORM_ANDROID
+    openLocalFile(path);
+#else
     QDBusMessage msg = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.FileManager1"),
                                                       QStringLiteral("/org/freedesktop/FileManager1"),
                                                       QStringLiteral("org.freedesktop.FileManager1"),
@@ -2537,6 +2557,7 @@ void ZaloClient::revealFile(const QString& path) {
         watcher->deleteLater();
         if (QDBusPendingReply<>(*watcher).isError()) openLocalFile(dir);
     });
+#endif
 }
 
 QString ZaloClient::uniqueFilePath(const QString& dir, const QString& fileName) {

@@ -46,7 +46,7 @@ class QNetworkAccessManager;
 #include "platform/app_lock.h"
 #include "platform/shortcut_map.h"
 #include "platform/storage_manager.h"
-#include "platform/ui_state.h"
+#include "platform/ui_prefs.h"
 #include "network/business_tools.h"
 #include "network/bank_directory.h"
 #include "network/update_controller.h"
@@ -481,6 +481,7 @@ public:
     Q_INVOKABLE void setAntiPeeking(bool val);
     bool hideStrangers() const { return m_hideStrangers; }
     Q_INVOKABLE void setHideStrangers(bool val);
+    Q_INVOKABLE void quitApp();
     QVariantMap replyTarget() const { return m_replyTarget; }
     QVariantList scheduledMessages() const;
     bool historyExhausted() const { return m_historyExhausted.contains(m_currentConvId); }

@@ -32,6 +32,8 @@ T.TextField {
     }
     TapHandler {
         acceptedButtons: Qt.RightButton
+
+        enabled: !mainWindow.isMobile
         onTapped: (point) => {
             editMenuLoader.active = true;
             editMenuLoader.item.openAt(point.position);

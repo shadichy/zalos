@@ -967,9 +967,11 @@ void ZaloClient::watchConnectivity() {
             m_apiClient->session()->preconnect();
         });
     }
+#ifndef ZALOS_PLATFORM_ANDROID
     QDBusConnection::systemBus().connect(QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"),
                                          QStringLiteral("org.freedesktop.login1.Manager"), QStringLiteral("PrepareForSleep"),
                                          this, SLOT(onPrepareForSleep(bool)));
+#endif
 }
 
 void ZaloClient::onPrepareForSleep(bool sleeping) {

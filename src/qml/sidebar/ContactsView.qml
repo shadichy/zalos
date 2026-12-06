@@ -546,13 +546,18 @@ Rectangle {
                         reuseItems: true
                         cacheBuffer: 160
 
-                        section.property: root.activeCategory === "invites" ? "" : "name"
+                        // Never bind section.property to the category: mutating it on a
+                        // live ListView tears sections down mid-layout and SIGSEGVs in
+                        // QQuickViewSection (seen on Android). Hide the headers instead.
+                        section.property: "name"
                         section.criteria: ViewSection.FirstCharacter
                         section.delegate: Text {
                             textFormat: Text.PlainText
                             required property string section
+                            readonly property bool showHeader: root.activeCategory !== "invites"
+                            visible: showHeader
                             width: contactsList.width
-                            height: Theme.dp(32)
+                            height: showHeader ? Theme.dp(32) : 0
                             leftPadding: Theme.dp(8)
                             verticalAlignment: Text.AlignVCenter
                             text: section.toUpperCase()

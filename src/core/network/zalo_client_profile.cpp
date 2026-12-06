@@ -1,5 +1,8 @@
 #include "zalo_client_internal.h"
 #include "platform/app_settings.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_platform.h"
+#endif
 #include "platform/background_portal.h"
 #include "platform/print_portal.h"
 #include "platform/theme_manager.h"
@@ -553,9 +556,7 @@ void ZaloClient::leaveGroup(const QString& groupId, bool silent) {
                 emit notice(L("Rời nhóm thất bại: ", "Failed to leave group: ") + friendlyError(err));
             } else {
                 emit notice(L("Đã rời nhóm thành công", "Left group successfully"));
-                if (m_currentConvId == groupId) {
-                    openWelcomeScreen();
-                }
+                if (m_currentConvId == groupId) openWelcomeScreen();
             }
         });
     }
@@ -1066,6 +1067,17 @@ void ZaloClient::setAntiPeeking(bool val) {
     m_antiPeeking = val;
     saveSession();
     emit settingsChanged();
+}
+
+void ZaloClient::quitApp() {
+    qWarning("[zalos] quitApp: calling finishActivity");
+#ifdef ZALOS_PLATFORM_ANDROID
+    // finish() returns to the launcher cleanly; QCoreApplication::quit() alone
+    // does not end the Qt activity on Android.
+    Platform::Android::finishActivity();
+#else
+    QGuiApplication::quit();
+#endif
 }
 
 void ZaloClient::setHideStrangers(bool val) {
@@ -1694,6 +1706,21 @@ void ZaloClient::requestScreenshot(bool hideWindow) {
 
 void ZaloClient::executeScreenshotCapture() {
     const QString tempPath = Platform::StorageManager::privateTempDir() + QStringLiteral("/zalos_shot_%1.png").arg(QDateTime::currentMSecsSinceEpoch());
+#ifdef ZALOS_PLATFORM_ANDROID
+    QScreen* androidScreen = QGuiApplication::primaryScreen();
+    if (androidScreen) {
+        QPixmap pix = androidScreen->grabWindow(0);
+        if (!pix.isNull() && pix.save(tempPath, "PNG")) {
+            if (m_screenshotTarget.isEmpty()) m_screenshotTarget = m_currentConvId;
+            sendFile(tempPath);
+            emit requestRestoreAfterScreenshot();
+            return;
+        }
+    }
+    emit requestRestoreAfterScreenshot();
+    emit notice(L("Chưa hỗ trợ chụp màn hình trên nền tảng này", "Screen capture is not available on this platform"));
+    return;
+#else
 
     auto onFinishedCapture = [this, tempPath](bool ok) {
         emit requestRestoreAfterScreenshot();
@@ -1837,9 +1864,11 @@ void ZaloClient::executeScreenshotCapture() {
         emit notice(L("Không mở được công cụ chụp màn hình (hãy cài đặt spectacle, gnome-screenshot hoặc xdg-desktop-portal)",
                       "Couldn't open screenshot tool (needs spectacle, gnome-screenshot, or xdg-desktop-portal)"));
     });
+#endif
 }
 
 void ZaloClient::onScreenshotResponse(uint response, const QVariantMap& results) {
+#ifndef ZALOS_PLATFORM_ANDROID
     QDBusConnection::sessionBus().disconnect(QStringLiteral("org.freedesktop.portal.Desktop"), m_screenshotRequest,
                                              QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"), this,
                                              SLOT(onScreenshotResponse(uint,QVariantMap)));
@@ -1866,6 +1895,7 @@ void ZaloClient::onScreenshotResponse(uint response, const QVariantMap& results)
         return;
     }
     sendFile(uri);
+#endif
 }
 
 void ZaloClient::sendProductToCurrentChat(const QString& name, const QString& price, const QString& description, const QString& imageUrl) {

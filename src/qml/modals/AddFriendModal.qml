@@ -274,6 +274,8 @@ Item {
                                 }
                                 TapHandler {
                                     acceptedButtons: Qt.RightButton
+
+                                    enabled: !mainWindow.isMobile
                                     onTapped: (point) => phoneInputEditMenu.openAt(point.position)
                                 }
                                 anchors.fill: parent
@@ -448,6 +450,8 @@ Item {
                                     }
                                     TapHandler {
                                         acceptedButtons: Qt.RightButton
+
+                                        enabled: !mainWindow.isMobile
                                         onTapped: (point) => greetingInputEditMenu.openAt(point.position)
                                     }
                                     anchors.fill: parent
