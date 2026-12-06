@@ -139,8 +139,14 @@ jobs:
       - name: Surface build errors
         if: failure()
         run: |
-          grep -E "FAILED:|error:" build-android-ci.log | sort -u | head -20 |
+          if [ -f build-android-ci.log ]; then
+            { grep -iEn "FAILED:|error|FAILURE:|what went wrong|ninja: build stopped" build-android-ci.log | sort -u | head -25;
+              echo "--- tail ---";
+              tail -n 25 build-android-ci.log; } |
             while IFS= read -r line; do echo "::error::$line"; done
+          else
+            echo "::error::build log missing - failure before the Build step"
+          fi
 
       - name: Sign APK
         run: |
