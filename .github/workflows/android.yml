@@ -84,7 +84,8 @@ jobs:
           done
 
       - name: Build sysroot (openssl/zlib/xz/zstd/openh264/opus)
-        run: ./packaging/android/build-sysroot.sh
+        run: ./packaging/android/build-sysroot.sh && echo "::notice::sysroot ok"
+
 
       - name: Configure
         run: |
@@ -99,24 +100,27 @@ jobs:
             -DZALOS_QML_AOT=OFF \
             -DZALOS_OPUS_PREBUILT_LIB=$SYSROOT/lib/libopus.a \
             -DCMAKE_FIND_ROOT_PATH="$SYSROOT;$QT_ANDROID"
+          echo "::notice::configure ok"
 
 
       - name: Build
         run: |
           set -o pipefail
-          cmake --build build-android -j$(nproc) 2>&1 | tee build-android-ci.log
+          cmake --build build-android -j$(nproc) 2>&1 | tee "$GITHUB_WORKSPACE/build-ci-build.log" || {
+            echo "::error::BUILD FAILED"
+            grep -iEn "FAILED:|error:|FAILURE:|ninja: build stopped|what went wrong" "$GITHUB_WORKSPACE/build-ci-build.log" | head -20 | while IFS= read -r l; do echo "::error::$l"; done
+            tail -n 15 "$GITHUB_WORKSPACE/build-ci-build.log" | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
 
       - name: Surface build errors
         if: failure()
         run: |
-          if [ -f build-android-ci.log ]; then
-            { grep -iEn "FAILED:|error|FAILURE:|what went wrong|ninja: build stopped" build-android-ci.log | sort -u | head -25;
-              echo "--- tail ---";
-              tail -n 25 build-android-ci.log; } |
-            while IFS= read -r line; do echo "::error::$line"; done
-          else
-            echo "::error::build log missing - failure before the Build step"
-          fi
+          echo "::error::failing step context: qt=$QT_ANDROID host=$QT_HOST ndk=$ANDROID_NDK_ROOT sdk=$ANDROID_SDK_ROOT"
+          ls -la "$GITHUB_WORKSPACE" | head -20
+          [ -f /opt/qt-android-6.12.1/bin/qt-cmake ] || echo "::error::qt-cmake missing"
+          [ -f /opt/android-ndk/ndk-build ] || echo "::error::ndk missing"
+          [ -f /opt/zalos-android-sysroot/lib/libopus.a ] || echo "::error::sysroot/opus missing"
 
       - name: Sign APK
         run: |
