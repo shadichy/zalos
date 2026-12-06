@@ -55,7 +55,7 @@ jobs:
             /opt/qt-android-6.12.1
             /opt/android-ndk
             /opt/zalos-android-sysroot
-          key: android-deps-qt6.12.1-ndk-r30-${{ hashFiles('packaging/android/build-sysroot.sh') }}
+          key: android-deps-qt6.12.1-ndk-r30-${{ hashFiles('packaging/android/build-sysroot.sh') }}-${{ github.run_id }}
           restore-keys: |
             android-deps-qt6.12.1-ndk-r30-
 
@@ -127,7 +127,7 @@ jobs:
             /opt/qt-android-6.12.1
             /opt/android-ndk
             /opt/zalos-android-sysroot
-          key: android-deps-qt6.12.1-ndk-r30-${{ hashFiles('packaging/android/build-sysroot.sh') }}
+          key: android-deps-qt6.12.1-ndk-r30-${{ hashFiles('packaging/android/build-sysroot.sh') }}-${{ github.run_id }}
 
       - name: Build
         run: |
