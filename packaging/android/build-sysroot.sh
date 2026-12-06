@@ -23,7 +23,7 @@ fetch openssl-3.6.5.tar.gz https://www.openssl.org/source/openssl-3.6.5.tar.gz
 fetch zlib-1.4.tar.xz https://zlib.net/zlib-1.4.tar.xz
 fetch xz-5.8.5.tar.xz https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.xz
 fetch v1.6.0.tar.gz https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz
-fetch v2.7.0.tar.gz https://github.com/cisco/openh264/releases/download/v2.7.0/openh264-2.7.0.tar.gz
+fetch v2.7.0.tar.gz https://github.com/cisco/openh264/archive/refs/tags/v2.7.0.tar.gz
 fetch opus-1.6.1.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
 mkdir -p /opt/termux-packages/packages/openssl
 curl -fL --retry 3 -o /opt/termux-packages/packages/openssl/Configurations-15-android.conf.patch \
