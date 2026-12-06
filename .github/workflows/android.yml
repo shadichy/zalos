@@ -86,6 +86,11 @@ jobs:
             fetch "$AND/qt.qt6.${QT_VER//./}.addons.$m.android_arm64_v8a/${QT_VER}-0-${QT_STAMP_AND}$m-MacOS-MacOS_15-Clang-Android-Android_ANY-ARM64.7z" /opt/qt-android-$QT_VER
           done
 
+          # The ICU archive ships its .so files at the archive root; the host
+          # tools expect them on the library path.
+          mkdir -p /opt/qt-host/lib
+          mv /opt/qt-host/libicu*.so* /opt/qt-host/lib/ 2>/dev/null || true
+
       - name: Build sysroot (openssl/zlib/xz/zstd/openh264/opus)
         run: ./packaging/android/build-sysroot.sh && echo "::notice::sysroot ok"
 
