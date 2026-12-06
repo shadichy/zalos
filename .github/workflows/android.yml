@@ -82,16 +82,16 @@ jobs:
 
           # Host (linux x86_64 desktop: moc/rcc/lrelease + cmake configs)
           for m in qtbase qtdeclarative qttools; do
-            fetch "$LIN/6.$QT_STAMP_LIN$m-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64.7z" /opt/qt-host
+            fetch "$LIN/${QT_VER}-0-${QT_STAMP_LIN}$m-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64.7z" /opt/qt-host
           done
 
           # Target (android arm64-v8a; base set includes qtsvg/translations)
           A="$AND/qt.qt6.${QT_VER//./}.android_arm64_v8a"
           for m in qtbase qtsvg qtdeclarative qttools qttranslations; do
-            fetch "$A/6.$QT_STAMP_AND$m-MacOS-MacOS_15-Clang-Android-Android_ANY-ARM64.7z" /opt/qt-android-$QT_VER
+            fetch "$A/${QT_VER}-0-${QT_STAMP_AND}$m-MacOS-MacOS_15-Clang-Android-Android_ANY-ARM64.7z" /opt/qt-android-$QT_VER
           done
           for m in qtmultimedia qtwebsockets; do
-            fetch "$AND/qt.qt6.${QT_VER//./}.addons.$m.android_arm64_v8a/6.$QT_STAMP_AND$m-MacOS-MacOS_15-Clang-Android-Android_ANY-ARM64.7z" /opt/qt-android-$QT_VER
+            fetch "$AND/qt.qt6.${QT_VER//./}.addons.$m.android_arm64_v8a/${QT_VER}-0-${QT_STAMP_AND}$m-MacOS-MacOS_15-Clang-Android-Android_ANY-ARM64.7z" /opt/qt-android-$QT_VER
           done
           echo "QT_ANDROID=/opt/qt-android-$QT_VER" >> "$GITHUB_ENV"
           echo "QT_HOST=/opt/qt-host" >> "$GITHUB_ENV"
