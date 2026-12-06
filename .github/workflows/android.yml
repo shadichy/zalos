@@ -62,11 +62,12 @@ jobs:
       - name: Download NDK r30
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          [ -d /opt/android-ndk ] && exit 0
-          curl -fL --retry 3 -o /tmp/$NDK_ZIP \
-            "https://dl.google.com/android/repository/$NDK_ZIP"
-          7z x -o/tmp/ndk /tmp/$NDK_ZIP >/dev/null
-          mv /tmp/ndk/android-ndk-r30 /opt/android-ndk
+          if [ ! -d /opt/android-ndk ]; then
+            curl -fL --retry 3 -o /tmp/ndk.zip \
+              "https://dl.google.com/android/repository/$NDK_ZIP"
+            mkdir -p /tmp/ndkx && unzip -q /tmp/ndk.zip -d /tmp/ndkx
+            mv /tmp/ndkx/android-ndk-r30* /opt/android-ndk
+          fi
           echo "ANDROID_NDK_ROOT=/opt/android-ndk" >> "$GITHUB_ENV"
 
       - name: Download Qt (desktop host tools + Android target libs)

@@ -15,7 +15,7 @@ JOBS=$(nproc)
 mkdir -p "$SRC"
 cd "$SRC"
 fetch() { # fetch <output-name> <url>
-  [ -f "$1" ] && return 0
+  if [ -f "$1" ]; then return 0; fi
   echo "fetching $1"
   curl -fL --retry 3 -o "$1" "$2"
 }
