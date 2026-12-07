@@ -27,6 +27,10 @@ jobs:
       QT_STAMP_LIN: 202611180427
       NDK_ZIP: android-ndk-r30-linux.zip
       SYSROOT: /opt/zalos-android-sysroot
+      QT_ANDROID: /opt/qt-android-6.12.1
+      QT_HOST: /opt/qt-host
+      ANDROID_NDK_ROOT: /opt/android-ndk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
 
@@ -40,37 +44,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y p7zip-full patchelf ninja-build meson pkg-config
 
-      - name: Restore toolchain caches
-        id: cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            /opt/qt-host
-            /opt/qt-android-6.12.1
-            /opt/android-ndk
-            /opt/zalos-android-sysroot
-          key: android-deps-qt6.12.1-ndk-r30-${{ hashFiles('packaging/android/build-sysroot.sh') }}
 
       - name: Android SDK packages
-        if: steps.cache.outputs.cache-hit != 'true' || true
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-36" "build-tools;37.0.0" >/dev/null
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
 
       - name: Download NDK r30
-        if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          [ -d /opt/android-ndk ] && exit 0
-          curl -fL --retry 3 -o /tmp/$NDK_ZIP \
-            "https://dl.google.com/android/repository/$NDK_ZIP"
-          7z x -o/tmp/ndk /tmp/$NDK_ZIP >/dev/null
-          mv /tmp/ndk/android-ndk-r30 /opt/android-ndk
-          echo "ANDROID_NDK_ROOT=/opt/android-ndk" >> "$GITHUB_ENV"
+          if [ ! -d /opt/android-ndk ]; then
+            curl -fL --retry 3 -o /tmp/ndk.zip \
+              "https://dl.google.com/android/repository/$NDK_ZIP"
+            mkdir -p /tmp/ndkx && unzip -q /tmp/ndk.zip -d /tmp/ndkx
+            mv /tmp/ndkx/android-ndk-r30* /opt/android-ndk
+          fi
 
       - name: Download Qt (desktop host tools + Android target libs)
-        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           BASE=https://master.qt.io/online/qtsdkrepository
           AND=$BASE/all_os/android/qt6_${QT_VER//./}/qt6_${QT_VER//./}_arm64_v8a
@@ -79,30 +69,36 @@ jobs:
           mkdir -p /opt/qt-host /opt/qt-android-$QT_VER
           fetch() { curl -fL --retry 3 -o /tmp/pkg.7z "$1" && 7z x -y -o"$2" /tmp/pkg.7z >/dev/null; }
 
-          # Host (linux x86_64 desktop: moc/rcc/lrelease + cmake configs)
+          # Host (linux x86_64 desktop: moc/rcc/lrelease + cmake configs).
+          # The RHEL-built host tools (qmlimportscanner...) link a pinned ICU
+          # (libicui18n.so.73) that ships as its own repository package.
+          fetch "$LIN/${QT_VER}-0-${QT_STAMP_LIN}icu-linux-Rhel8.6-x86_64.7z" /opt/qt-host
           for m in qtbase qtdeclarative qttools; do
-            fetch "$LIN/6.$QT_STAMP_LIN$m-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64.7z" /opt/qt-host
+            fetch "$LIN/${QT_VER}-0-${QT_STAMP_LIN}$m-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64.7z" /opt/qt-host
           done
 
           # Target (android arm64-v8a; base set includes qtsvg/translations)
           A="$AND/qt.qt6.${QT_VER//./}.android_arm64_v8a"
           for m in qtbase qtsvg qtdeclarative qttools qttranslations; do
-            fetch "$A/6.$QT_STAMP_AND$m-MacOS-MacOS_15-Clang-Android-Android_ANY-ARM64.7z" /opt/qt-android-$QT_VER
+            fetch "$A/${QT_VER}-0-${QT_STAMP_AND}$m-MacOS-MacOS_15-Clang-Android-Android_ANY-ARM64.7z" /opt/qt-android-$QT_VER
           done
           for m in qtmultimedia qtwebsockets; do
-            fetch "$AND/qt.qt6.${QT_VER//./}.addons.$m.android_arm64_v8a/6.$QT_STAMP_AND$m-MacOS-MacOS_15-Clang-Android-Android_ANY-ARM64.7z" /opt/qt-android-$QT_VER
+            fetch "$AND/qt.qt6.${QT_VER//./}.addons.$m.android_arm64_v8a/${QT_VER}-0-${QT_STAMP_AND}$m-MacOS-MacOS_15-Clang-Android-Android_ANY-ARM64.7z" /opt/qt-android-$QT_VER
           done
-          echo "QT_ANDROID=/opt/qt-android-$QT_VER" >> "$GITHUB_ENV"
-          echo "QT_HOST=/opt/qt-host" >> "$GITHUB_ENV"
+
+          # The ICU archive ships its .so files at the archive root; the host
+          # tools expect them on the library path.
+          mkdir -p /opt/qt-host/lib
+          mv /opt/qt-host/libicu*.so* /opt/qt-host/lib/ 2>/dev/null || true
 
       - name: Build sysroot (openssl/zlib/xz/zstd/openh264/opus)
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: ./packaging/android/build-sysroot.sh
+        run: ./packaging/android/build-sysroot.sh && echo "::notice::sysroot ok"
+
 
       - name: Configure
         run: |
-          export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
-          export ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-/opt/android-ndk}
+          set -o pipefail
+          export LD_LIBRARY_PATH="$QT_HOST/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export PKG_CONFIG_PATH=$SYSROOT/lib/pkgconfig
           export PKG_CONFIG_LIBDIR=$SYSROOT/lib/pkgconfig
           "$QT_ANDROID/bin/qt-cmake" -B build-android -S . -G Ninja \
@@ -113,13 +109,34 @@ jobs:
             -DBUILD_TESTING=OFF \
             -DZALOS_QML_AOT=OFF \
             -DZALOS_OPUS_PREBUILT_LIB=$SYSROOT/lib/libopus.a \
-            -DCMAKE_FIND_ROOT_PATH="$SYSROOT;$QT_ANDROID"
+            -DCMAKE_FIND_ROOT_PATH="$SYSROOT;$QT_ANDROID" 2>&1 | tee "$GITHUB_WORKSPACE/build-ci-configure.log" || {
+            echo "::error::CONFIGURE FAILED"
+            grep -iEn "error|fatal|Could NOT|not found|CMake Error" "$GITHUB_WORKSPACE/build-ci-configure.log" | head -15 | while IFS= read -r l; do echo "::error::$l"; done
+            tail -n 12 "$GITHUB_WORKSPACE/build-ci-configure.log" | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
+          echo "::notice::configure ok"
+
 
       - name: Build
         run: |
-          export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
-          export ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-/opt/android-ndk}
-          cmake --build build-android -j$(nproc)
+          set -o pipefail
+          export LD_LIBRARY_PATH="$QT_HOST/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          cmake --build build-android -j$(nproc) 2>&1 | tee "$GITHUB_WORKSPACE/build-ci-build.log" || {
+            echo "::error::BUILD FAILED"
+            grep -iEn "FAILED:|error:|FAILURE:|ninja: build stopped|what went wrong" "$GITHUB_WORKSPACE/build-ci-build.log" | head -20 | while IFS= read -r l; do echo "::error::$l"; done
+            tail -n 15 "$GITHUB_WORKSPACE/build-ci-build.log" | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
+
+      - name: Surface build errors
+        if: failure()
+        run: |
+          echo "::error::failing step context: qt=$QT_ANDROID host=$QT_HOST ndk=$ANDROID_NDK_ROOT sdk=$ANDROID_SDK_ROOT"
+          ls -la "$GITHUB_WORKSPACE" | head -20
+          [ -f /opt/qt-android-6.12.1/bin/qt-cmake ] || echo "::error::qt-cmake missing"
+          [ -f /opt/android-ndk/ndk-build ] || echo "::error::ndk missing"
+          [ -f /opt/zalos-android-sysroot/lib/libopus.a ] || echo "::error::sysroot/opus missing"
 
       - name: Sign APK
         run: |
@@ -145,7 +162,8 @@ jobs:
 
       - name: Publish devel pre-release (non-tag builds)
         if: github.ref_type != 'tag'
-        env: {GH_TOKEN: ${{ github.token }}}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete devel --yes 2>/dev/null || true
           gh release create devel "$APK" \
@@ -156,7 +174,8 @@ jobs:
 
       - name: Publish tag release
         if: github.ref_type == 'tag'
-        env: {GH_TOKEN: ${{ github.token }}}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" "$APK" \
             --verify-tag --title "$GITHUB_REF_NAME — Android APK" \
