@@ -1641,7 +1641,8 @@ void ZaloClient::findUserByPhone(const QString& phone) {
 }
 
 void ZaloClient::sendFriendRequest(const QString& uid, const QString& message) {
-    m_apiClient->session()->sendFriendRequest(uid, message, [this](bool ok, const QJsonValue&, const QString& error, int) {
+    m_apiClient->session()->sendFriendRequest(uid, message, [this, uid](bool ok, const QJsonValue&, const QString& error, int code) {
+        qWarning("[zalos] friend req: ok=%d code=%d error=%s uid=%s", int(ok), code, qPrintable(error), qPrintable(uid));
         emit friendRequestFinished(ok, ok ? L("Đã gửi lời mời kết bạn.", "Friend request sent.")
                                           : L("Không gửi được lời mời: ", "Couldn't send the request: ") + friendlyError(error));
     });
