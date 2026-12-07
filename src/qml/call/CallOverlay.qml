@@ -1140,8 +1140,22 @@ Item {
                 onClicked: ZaloClient.calls.requestScreenShare()
             }
             PillButton {
+                id: speakerToggle
+                objectName: "callSpeakerBtn"
+                // Mobile: earpiece/speaker routing replaces the desktop device
+                // pickers (Android audio routing is app-wide via AudioManager).
+                visible: mainWindow.isMobile
+                         && (root.phase === "connected" || root.phase === "connecting"
+                             || root.phase === "outgoing" || root.phase === "ringing")
+                on: ZaloClient.calls && ZaloClient.calls.speakerphoneOn
+                icon: "volume_up"
+                tip: I18n.t("Loa ngoài", "Speakerphone")
+                onClicked: ZaloClient.calls.setSpeakerphoneOn(!ZaloClient.calls.speakerphoneOn)
+            }
+            PillButton {
                 objectName: "callSettingsBtn"
-                visible: root.phase === "connected" || root.phase === "connecting" || root.phase === "outgoing"
+                visible: !mainWindow.isMobile
+                         && (root.phase === "connected" || root.phase === "connecting" || root.phase === "outgoing")
                 icon: "settings"
                 on: root.deviceMenuOpen
                 tip: I18n.t("Thiết bị & âm lượng", "Devices & volume")

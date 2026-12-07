@@ -21,7 +21,8 @@ void initBridge();
 // ---- notifications ----
 void ensureNotificationChannels();
 void showNotification(uint id, const QString& title, const QString& body, const QString& channel,
-                      const QList<QPair<QString, QString>>& actions);
+                      const QList<QPair<QString, QString>>& actions,
+                      bool inlineReply = false, const QString& replyPlaceholder = QString());
 void cancelNotification(uint id);
 void cancelAllNotifications();
 void requestNotificationPermission();
@@ -42,6 +43,16 @@ void stopSystemSound();
 
 // ---- permissions ----
 void requestMicPermission();
+
+// True while the activity is paused (app in background) — the Android
+// replacement for the desktop "window not focused" notification gate.
+bool appBackgrounded();
+
+// ---- background service / audio routing ----
+void startBackgroundService();
+void stopBackgroundService();
+void setSpeakerphoneOn(bool on);
+bool speakerphoneOn();
 
 // ---- save-file write-back / native paths ----
 // Copies a finished local file into the SAF document it was saved as.

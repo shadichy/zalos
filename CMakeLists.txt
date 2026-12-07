@@ -475,6 +475,9 @@ if(ANDROID)
     set_target_properties(zalos PROPERTIES
         QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/packaging/android"
         QT_ANDROID_PACKAGE_NAME "dev.cpfriend1721994.zalos"
+        # The call engines are exec()'d from nativeLibraryDir; they must be
+        # extracted from the APK (extractNativeLibs / useLegacyPackaging).
+        QT_ANDROID_LEGACY_PACKAGING TRUE
         QT_ANDROID_APP_NAME "Zalos"
         QT_ANDROID_APP_ICON "zalos"
         QT_ANDROID_VERSION_CODE "1"

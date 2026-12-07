@@ -74,6 +74,12 @@ void nativeNotificationPermission(JNIEnv*, jobject, jboolean) {
     // revoked case by silently dropping them.
 }
 
+// Java: static native void notifyReply(int id, String text)
+void nativeNotifyReply(JNIEnv*, jobject, jint id, jstring text) {
+    const QString body = QJniObject(text).toString();
+    if (s_notifications && !body.isEmpty()) s_notifications->invokeReply(uint(id), body);
+}
+
 } // namespace
 
 void initBridge() {
@@ -85,6 +91,7 @@ void initBridge() {
     const JNINativeMethod methods[] = {
         {"pickResult", "(I[Ljava/lang/String;[Ljava/lang/String;Z)V", reinterpret_cast<void*>(nativePickResult)},
         {"notifyAction", "(ILjava/lang/String;)V", reinterpret_cast<void*>(nativeNotifyAction)},
+        {"notifyReply", "(ILjava/lang/String;)V", reinterpret_cast<void*>(nativeNotifyReply)},
         {"notificationPermission", "(Z)V", reinterpret_cast<void*>(nativeNotificationPermission)},
     };
     env.registerNativeMethods(kBridgeClass, methods, 3);
@@ -119,7 +126,8 @@ void ensureNotificationChannels() {
 }
 
 void showNotification(uint id, const QString& title, const QString& body, const QString& channel,
-                      const QList<QPair<QString, QString>>& actions) {
+                      const QList<QPair<QString, QString>>& actions,
+                      bool inlineReply, const QString& replyPlaceholder) {
     QJniObject jTitle = QJniObject::fromString(title);
     QJniObject jBody = QJniObject::fromString(body);
     QJniObject jChannel = QJniObject::fromString(channel);
@@ -136,10 +144,12 @@ void showNotification(uint id, const QString& title, const QString& body, const 
         }
         env->DeleteLocalRef(stringClass);
     }
+    const QJniObject jPlaceholder = QJniObject::fromString(replyPlaceholder);
     QJniObject::callStaticMethod<void>(kBridgeClass, "showNotification",
-                                       "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)V",
+                                       "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;ZLjava/lang/String;)V",
                                        jint(id), jTitle.object<jstring>(), jBody.object<jstring>(),
-                                       jChannel.object<jstring>(), jActions);
+                                       jChannel.object<jstring>(), jActions, jboolean(inlineReply),
+                                       jPlaceholder.object<jstring>());
     if (jActions) env->DeleteLocalRef(jActions);
 }
 
@@ -201,6 +211,32 @@ void playSystemSound(const QString& contentUri) {
 
 void stopSystemSound() {
     QJniObject::callStaticMethod<void>(kBridgeClass, "stopSound", "()V");
+}
+
+bool appBackgrounded() {
+    return QJniObject::callStaticMethod<jboolean>(kBridgeClass, "isBackgrounded", "()Z");
+}
+
+void startBackgroundService() {
+    QJniObject ctx(QNativeInterface::QAndroidApplication::context());
+    if (!ctx.isValid()) return;
+    QJniObject::callStaticMethod<void>(kBridgeClass, "startForegroundService",
+                                       "(Landroid/content/Context;)V", ctx.object<jobject>());
+}
+
+void stopBackgroundService() {
+    QJniObject ctx(QNativeInterface::QAndroidApplication::context());
+    if (!ctx.isValid()) return;
+    QJniObject::callStaticMethod<void>(kBridgeClass, "stopForegroundService",
+                                       "(Landroid/content/Context;)V", ctx.object<jobject>());
+}
+
+void setSpeakerphoneOn(bool on) {
+    QJniObject::callStaticMethod<void>(kBridgeClass, "setSpeakerphoneOn", "(Z)V", jboolean(on));
+}
+
+bool speakerphoneOn() {
+    return QJniObject::callStaticMethod<jboolean>(kBridgeClass, "isSpeakerphoneOn", "()Z");
 }
 
 void requestMicPermission() {

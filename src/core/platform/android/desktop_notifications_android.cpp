@@ -21,14 +21,16 @@ DesktopNotifications::DesktopNotifications(QObject* parent) : QObject(parent) {
     // The bridge dispatches notification actions to this instance.
     Android::bridge_internal::setNotificationsInstance(this);
     Android::ensureNotificationChannels();
-    // Desktop defaults; no inline reply on Android yet.
-    if (m_capabilities.isEmpty()) m_capabilities = QStringList{QStringLiteral("actions")};
+    // Desktop defaults; Android supports inline replies (RemoteInput).
+    if (m_capabilities.isEmpty())
+        m_capabilities = QStringList{QStringLiteral("actions"), QStringLiteral("inline-reply")};
 }
 
 void DesktopNotifications::show(const QString& key, const Request& request) {
     const uint id = s_nextId.fetch_add(1);
     remember(key, id);
-    Android::showNotification(id, request.title, request.body, channelFor(request), request.actions);
+    Android::showNotification(id, request.title, request.body, channelFor(request), request.actions,
+                              request.inlineReply, request.replyPlaceholder);
 }
 
 void DesktopNotifications::close(const QString& key) {

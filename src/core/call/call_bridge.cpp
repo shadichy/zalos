@@ -23,6 +23,7 @@
 #include <QJsonDocument>
 #include <QMediaDevices>
 #include <QPixmap>
+#include <QLibrary>
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QRegularExpression>
@@ -42,6 +43,9 @@
 #include <QVideoSink>
 
 #include "fs/file_utils.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_bridge.h"
+#endif
 
 #include <algorithm>
 #include <utility>
@@ -493,11 +497,75 @@ bool CallBridge::ensureEngine() {
     acceptOn(m_sendServer, 1);
     acceptOn(m_uiServer, 2);
 
+#ifdef ZALOS_PLATFORM_ANDROID
+    // The engine is embedded (see engines/zcall-cpp/engine/src/main.cpp): a
+    // standalone exec'd Qt-for-Android binary cannot initialize because
+    // QtCore's JNI integration requires a JVM. dlopen the engine and run its
+    // entry on a dedicated thread; IPC stays on the localhost sockets.
+    if (!m_engineLib) {
+        m_engineLib = new QLibrary(
+            Platform::Android::nativeLibraryDir() + QStringLiteral("/libzalos-call.so"), this);
+    }
+    if (!m_engineLib->load()) {
+        qWarning() << "CallBridge: cannot load engine lib" << m_engineLib->errorString();
+        shutdown();
+        return false;
+    }
+    using EngineEntry = int (*)(int, char**);
+    const auto entry = reinterpret_cast<EngineEntry>(m_engineLib->resolve("zcall_engine_main"));
+    m_engineQuitFn = reinterpret_cast<void (*)()>(m_engineLib->resolve("zcall_engine_quit"));
+    if (!entry || !m_engineQuitFn) {
+        qWarning() << "CallBridge: engine entry symbols missing";
+        shutdown();
+        return false;
+    }
+    qputenv("ZCALL_LIB_DIR", Platform::Android::nativeLibraryDir().toLocal8Bit());
+    qputenv("ZCALL_RECORD_DIR", recordingFolder().toLocal8Bit());
+    QStringList args = engineArguments(m_recvServer->serverPort(), m_sendServer->serverPort(),
+                                       m_uiServer->serverPort(), m_keyFilePath);
+    args << QStringLiteral("--token") << m_token << QStringLiteral("--ui-token") << m_uiToken;
+    auto* thread = QThread::create([entry, args]() {
+        std::vector<std::string> storage;
+        storage.push_back("zalos-call");
+        for (const QString& a : args) storage.push_back(a.toStdString());
+        std::vector<char*> argv;
+        argv.reserve(storage.size());
+        for (auto& arg : storage) argv.push_back(arg.data());
+        entry(int(argv.size()), argv.data());
+    });
+    m_engineThread = thread;
+    connect(thread, &QThread::finished, this, [this, self, gen, thread]() {
+        if (!self || gen != m_engineGen || thread != m_engineThread) return;
+        m_engineThread = nullptr;
+        handleEngineExit();
+    });
+    thread->start();
+    return true;
+#else
     m_process = new QProcess(this);
     m_process->setProcessChannelMode(QProcess::ForwardedErrorChannel);
     QProcess* proc = m_process;
-    connect(m_process, &QProcess::finished, this, [this, self, gen, proc]() {
+        connect(m_process, &QProcess::finished, this, [this, self, gen, proc]() {
         if (!self || gen != m_engineGen || proc != m_process) return;
+        handleEngineExit();
+    });
+    connect(m_process, &QProcess::errorOccurred, this, [this, self, gen, proc](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart || !self || gen != m_engineGen || proc != m_process) return;
+        shutdown();
+        m_ui = QJsonObject{{"phase", "ended"}, {"name", peerName()}, {"avatar", peerAvatar()}, {"statusCode", "disconnected"}};
+        emit stateChanged();
+    });
+    m_process->setProcessEnvironment(engineEnvironment(QProcessEnvironment::systemEnvironment(), m_token, m_uiToken));
+    m_process->start(m_enginePath, engineArguments(m_recvServer->serverPort(), m_sendServer->serverPort(),
+                                                   m_uiServer->serverPort(), m_keyFilePath));
+#endif
+    return true;
+}
+
+// Common handling when the call engine goes away (process exit or embedded
+// loop return): finalize the UI state and, if the call was still up, tell the
+// server the call did not connect.
+void CallBridge::handleEngineExit() {
         const bool wasInCall = !m_activePeer.isEmpty();
         const bool showing = !phase().isEmpty() && phase() != QLatin1String("ended");
         const QString peer = m_activePeer;
@@ -531,17 +599,6 @@ bool CallBridge::ensureEngine() {
             m_bubbleEmitted = true;
             emit callFinished(peer, outgoing, 0, wasVideo, false);
         }
-    });
-    connect(m_process, &QProcess::errorOccurred, this, [this, self, gen, proc](QProcess::ProcessError error) {
-        if (error != QProcess::FailedToStart || !self || gen != m_engineGen || proc != m_process) return;
-        shutdown();
-        m_ui = QJsonObject{{"phase", "ended"}, {"name", peerName()}, {"avatar", peerAvatar()}, {"statusCode", "disconnected"}};
-        emit stateChanged();
-    });
-    m_process->setProcessEnvironment(engineEnvironment(QProcessEnvironment::systemEnvironment(), m_token, m_uiToken));
-    m_process->start(m_enginePath, engineArguments(m_recvServer->serverPort(), m_sendServer->serverPort(),
-                                                   m_uiServer->serverPort(), m_keyFilePath));
-    return true;
 }
 
 void CallBridge::retireEngine(QProcess* p) {
@@ -573,6 +630,12 @@ void CallBridge::runQueuedStart() {
 }
 
 bool CallBridge::deferUntilEngineRetired(std::function<void()> start) {
+#ifdef ZALOS_PLATFORM_ANDROID
+    if (m_engineThread) {
+        m_queuedStart = std::move(start);
+        return true;
+    }
+#endif
     if (m_retiringEngines.isEmpty()) return false;
     m_queuedStart = std::move(start);
     return true;
@@ -585,12 +648,22 @@ void CallBridge::shutdown() {
     if (m_peerVideoIdle) m_peerVideoIdle->stop();
     if (m_micVolumeTimer) m_micVolumeTimer->stop();
     m_micVolumeRequested = -1;
+#ifdef ZALOS_PLATFORM_ANDROID
+    if (m_engineThread) {
+        QThread* t = m_engineThread;
+        m_engineThread = nullptr;
+        t->disconnect(this);
+        if (m_engineQuitFn) m_engineQuitFn();
+        connect(t, &QThread::finished, t, [t]() { t->deleteLater(); });
+    }
+#else
     if (m_process) {
         QProcess* p = m_process;
         m_process = nullptr;
         p->disconnect(this);
         retireEngine(p);
     }
+#endif
     for (QPointer<QTcpSocket>* sock : {&m_recvSocket, &m_sendSocket, &m_uiSocket}) {
         if (*sock) {
             (*sock)->disconnect(this);
@@ -1211,6 +1284,11 @@ void CallBridge::requestScreenShare() {
     }
     if (phase() != QLatin1String("connected") || !isVideo()) return;
     closeScreenPicker();
+#ifdef ZALOS_PLATFORM_ANDROID
+    // MediaProjection replaces the desktop picker: one source (the screen).
+    applyScreenShareTarget(QStringLiteral("portal"));
+    return;
+#endif
 
     const bool isWayland = QGuiApplication::platformName().contains(QLatin1String("wayland"));
     if (isWayland && PortalScreenCast::available()) {
@@ -1602,6 +1680,17 @@ void CallBridge::selectCameraDevice(const QString& id) {
     emit devicesChanged();
     if (m_cameraSender) m_cameraSender->setPreferredCameraId(id);
 }
+
+#ifdef ZALOS_PLATFORM_ANDROID
+void CallBridge::setSpeakerphoneOn(bool on) {
+    Platform::Android::setSpeakerphoneOn(on);
+    emit devicesChanged();
+}
+
+bool CallBridge::speakerphoneOn() const {
+    return Platform::Android::speakerphoneOn();
+}
+#endif
 
 void CallBridge::setMicVolume(int pct) {
     const int clamped = std::clamp(pct, 0, 100);

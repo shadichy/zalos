@@ -61,16 +61,86 @@ QString BrowserSessionReader::extractImeiFromBytes(const QByteArray& data) {
 } // namespace Zalos::Core::Platform
 
 // ---- PortalScreenCast ------------------------------------------------------
+// Android: MediaProjection consent + capture (ScreenShareActivity). Frames
+// arrive through the JNI bridge and are dispatched as QImage like the desktop
+// PipeWire path.
+
+#include <QJniEnvironment>
+#include <QJniObject>
+#include <QImage>
+
+#include "android/android_bridge.h"
 
 namespace Zalos::Core::Call {
 
-PortalScreenCast::PortalScreenCast(QObject* parent) : QObject(parent) {}
-PortalScreenCast::~PortalScreenCast() = default;
+namespace {
+constexpr char kBridgeClass[] = "dev/cpfriend1721994/zalos/PlatformBridge";
+PortalScreenCast* s_activeCast = nullptr;
 
-bool PortalScreenCast::pipeWireAvailable() { return false; }
-bool PortalScreenCast::available() { return false; }
-bool PortalScreenCast::start() { return false; }
-void PortalScreenCast::stop() {}
+void nativeScreenFrame(JNIEnv* env, jobject, jint width, jint height, jint rowStride, jbyteArray data) {
+    if (!s_activeCast || !data) return;
+    const jsize size = env->GetArrayLength(data);
+    if (size < rowStride * (height - 1) + width * 4) return;
+    auto* bytes = static_cast<jbyte*>(env->GetPrimitiveArrayCritical(data, nullptr));
+    // RGBA8888 with (possibly padded) stride -> RGB32 owned by the QImage.
+    QImage frame(reinterpret_cast<const uchar*>(bytes), width, height,
+                 rowStride, QImage::Format_RGBA8888);
+    QImage rgb = frame.convertToFormat(QImage::Format_RGB32);
+    env->ReleasePrimitiveArrayCritical(data, bytes, JNI_ABORT);
+    QMetaObject::invokeMethod(s_activeCast, [cast = s_activeCast, rgb]() {
+        emit cast->frameReady(rgb);
+    }, Qt::QueuedConnection);
+}
+
+void nativeScreenState(JNIEnv*, jobject, jboolean active) {
+    PortalScreenCast* cast = s_activeCast;
+    if (!cast) return;
+    if (active) {
+        QMetaObject::invokeMethod(cast, [cast]() { emit cast->started(); }, Qt::QueuedConnection);
+    } else {
+        QMetaObject::invokeMethod(cast, [cast]() {
+            emit cast->cancelled();
+        }, Qt::QueuedConnection);
+        s_activeCast = nullptr;
+    }
+}
+
+const JNINativeMethod kScreenMethods[] = {
+    {"screenFrame", "(III[B)V", reinterpret_cast<void*>(nativeScreenFrame)},
+    {"screenState", "(Z)V", reinterpret_cast<void*>(nativeScreenState)},
+};
+} // namespace
+
+PortalScreenCast::PortalScreenCast(QObject* parent) : QObject(parent) {}
+
+PortalScreenCast::~PortalScreenCast() {
+    if (s_activeCast == this) {
+        stop();
+        s_activeCast = nullptr;
+    }
+}
+
+bool PortalScreenCast::pipeWireAvailable() { return true; }
+
+bool PortalScreenCast::available() { return true; }
+
+bool PortalScreenCast::start() {
+    if (s_activeCast == this) return true;
+    {
+        QJniEnvironment env;
+        // The screen callbacks live on PlatformBridge next to the others.
+        env.registerNativeMethods(kBridgeClass, kScreenMethods, 2);
+    }
+    s_activeCast = this;
+    QJniObject::callStaticMethod<void>(kBridgeClass, "startScreenCapture", "()V");
+    return true;
+}
+
+void PortalScreenCast::stop() {
+    if (s_activeCast != this) return;
+    s_activeCast = nullptr;
+    QJniObject::callStaticMethod<void>(kBridgeClass, "stopScreenCapture", "()V");
+}
 
 QByteArray PortalScreenCast::buildVideoFormatPod() { return {}; }
 QByteArray PortalScreenCast::buildBuffersParamPod() { return {}; }
@@ -112,6 +182,7 @@ void PortalScreenCast::onPortalResponse(uint response, const QVariantMap& result
 }
 
 } // namespace Zalos::Core::Call
+
 
 namespace Zalos::Core::Platform {
 

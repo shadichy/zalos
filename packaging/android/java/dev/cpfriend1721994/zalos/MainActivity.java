@@ -18,6 +18,21 @@ public class MainActivity extends QtActivity {
         // Notification taps with actions re-deliver the launch intent.
         PlatformBridge.handleNotifIntent(getIntent());
         PlatformBridge.initNotifications();
+        // Keep the process (and the realtime socket) alive in the background —
+        // the Android counterpart of the desktop tray.
+        ForegroundService.start(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        PlatformBridge.setActivityResumed(true);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        PlatformBridge.setActivityResumed(false);
     }
 
     @Override
@@ -59,6 +74,10 @@ public class MainActivity extends QtActivity {
         return s_instance;
     }
 
+    public static MainActivity instanceActivity() {
+        return s_instance;
+    }
+
     public static void requestPermissionsAsync(String[] permissions, int requestCode) {
         if (s_instance != null) s_instance.requestPermissions(permissions, requestCode);
     }
@@ -73,7 +92,10 @@ public class MainActivity extends QtActivity {
 
     // Called from C++ (quitApp) to leave the app for the launcher.
     public static void finishApp() {
-        if (s_instance != null) s_instance.runOnUiThread(() -> s_instance.finish());
+        if (s_instance != null) {
+            ForegroundService.stop(s_instance);
+            s_instance.runOnUiThread(() -> s_instance.finish());
+        }
     }
 
     // Called from C++ (android_platform.cpp) to open a local file with a

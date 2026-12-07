@@ -24,6 +24,42 @@ They must become real implementations via Qt Android (QJniObject /
 Runtime permissions to request before use: RECORD_AUDIO + CAMERA (calls),
 POST_NOTIFICATIONS (notifications), READ_MEDIA_* when saving media.
 
+## Call engine on Android (done, pending on-device call test)
+
+- Engines build as `libzalos-call.so`/`libzalos-call-audio.so` in the APK's
+  nativeLibraryDir and are exec()'d from there (findEngine + engineEnvironment
+  set LD_LIBRARY_PATH/QT_PLUGIN_PATH to that dir).
+- Audio: `engines/zcall-cpp/audio/src/android_audio.cpp` AAudio in-process
+  backend; `parec`/`pacat` spawns are intercepted in-process via
+  `Process::spawnAndroidAudio` (pipe pair + ring buffer), `pulseRunning()`
+  returns true.
+- Permissions: mic+camera requested once 3s after launch (and notifications);
+  re-request hook exists (`Platform::Android::requestMicPermission`).
+- Audio routing: earpiece/speaker toggle via AudioManager.setCommunicationDevice
+  (call overlay's speaker button on mobile; desktop device pickers hidden).
+  QMediaDevices now reports available (the android media plugin ships flat in
+  the lib dir — MultimediaSupport::available() special-cases Android).
+- Background messaging: ForegroundService (dataSync) started from
+  MainActivity.onCreate keeps the process alive out of focus — the Android
+  counterpart of the desktop tray; stopped by quitApp. Verified: process
+  stays at oom_adj 50 after 90s in background.
+- Notification gating: the Qt window stays "focused" in background on
+  Android, which silenced all notifications; the gate now uses the activity
+  state (onResume/onPause -> PlatformBridge.isBackgrounded).
+- Notification actions: Open/Mark-as-read/Answer/Decline route through
+  MainActivity intent extras; inline reply via RemoteInput + a broadcast
+  receiver -> DesktopNotifications::replied (sends + marks read + clears).
+- Screen share: MediaProjection via ScreenShareActivity (consent) ->
+  ForegroundService switches to the mediaProjection type -> ImageReader
+  RGBA frames -> JNI -> Android PortalScreenCast::frameReady(QImage), same
+  signal contract as the desktop PipeWire path.
+- Auto-Seen fix: QWindow::visible also stays true in background; the
+  unread/unseen logic now uses windowEffectivelyVisible() (activity state).
+- Audio subprocess env: the spawned libzalos-call-audio.so links Qt, so
+  ZrtcMedia sets LD_LIBRARY_PATH/QT_PLUGIN_PATH from ZCALL_LIB_DIR.
+- TODO: verify a real 1:1 call on device (mic pass-through, ringtone, end
+  call), notification actions end-to-end, screen share quality/FPS.
+
 ## System sound pickers
 
 `SettingsSoundPicker` currently lists only the app-bundled sounds because the

@@ -38,6 +38,8 @@ public:
     // Android only: dispatches a notification action arriving via the JNI
     // bridge (PlatformBridge.notifyAction) to the normal actionInvoked path.
     void invokeAction(uint id, const QString& action) { onActionInvoked(id, action); }
+    // Android only: dispatches an inline reply from the notification shade.
+    void invokeReply(uint id, const QString& text) { onReplied(id, text); }
     void registerForTesting(const QString& key, uint id) { remember(key, id); }
     void invokeForTesting(uint id, const QString& action) { onActionInvoked(id, action); }
     void replyForTesting(uint id, const QString& text) { onReplied(id, text); }

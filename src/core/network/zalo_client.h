@@ -436,6 +436,9 @@ public:
     Q_INVOKABLE void trimMemoryForBackground();
     Q_INVOKABLE void requestMemoryTrim();
     void setWindowVisible(bool visible);
+#ifdef ZALOS_PLATFORM_ANDROID
+    bool windowEffectivelyVisible() const;
+#endif
     bool profileLoading() const;
 
 

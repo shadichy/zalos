@@ -15,6 +15,11 @@ struct Probe {
 };
 
 Probe probe() {
+#ifdef ZALOS_PLATFORM_ANDROID
+    // Android bundles its plugins flat in the native lib dir; the directory
+    // scan below cannot see them. The android media plugin ships with the APK.
+    return {true, QString()};
+#endif
     Probe result;
     QStringList roots = QCoreApplication::libraryPaths();
     roots << QLibraryInfo::path(QLibraryInfo::PluginsPath);

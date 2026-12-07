@@ -975,7 +975,8 @@ void ZaloClient::handleIncomingMessages(const QJsonArray& messages, bool isGroup
         bool numericId = false;
         const qulonglong numericMsgId = item.id.toULongLong(&numericId);
         const bool alreadyRead = numericId && numericMsgId > 0 && numericMsgId <= readPointOf(threadId);
-        const bool unread = fresh && !quiet && (threadId != m_currentConvId || !m_windowVisible) && !alreadyRead;
+        const bool unread = fresh && !quiet
+            && (threadId != m_currentConvId || !windowEffectivelyVisible()) && !alreadyRead;
         bool hasMention = false;
         if (unread && !m_myUid.isEmpty()) {
             for (const auto& men : item.mentions) {
@@ -991,7 +992,12 @@ void ZaloClient::handleIncomingMessages(const QJsonArray& messages, bool isGroup
             if (threadId != m_currentConvId && !isThreadMuted(threadId)) m_hiddenChats->markUnread(item.ts);
         } else if (fresh && !isThreadMuted(threadId)) {
             const auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
-            const bool focused = app && app->focusWindow();
+            bool focused = app && app->focusWindow();
+#ifdef ZALOS_PLATFORM_ANDROID
+            // The Qt window stays "focused" even when the activity is in the
+            // background; use the real activity state instead.
+            focused = !Platform::Android::appBackgrounded();
+#endif
             const bool callRinging = m_calls
                 && (m_calls->phase() == QLatin1String("incoming") || m_calls->phase() == QLatin1String("outgoing"));
             if (threadId != m_currentConvId || !focused) {
@@ -1053,7 +1059,7 @@ void ZaloClient::handleIncomingMessages(const QJsonArray& messages, bool isGroup
     if (!byThread.isEmpty()) evictColdThreads();
     trimMessageCaches();
     sendDeliveredReceipts(receiptCandidates, isGroup);
-    if (m_windowVisible && byThread.contains(m_currentConvId)) {
+    if (windowEffectivelyVisible() && byThread.contains(m_currentConvId)) {
         sendSeenForCurrent();
         emit conversationStatusChanged();
     }
@@ -2273,6 +2279,15 @@ void ZaloClient::trimMemoryForBackground() {
     }
     releaseFreedMemory();
 }
+
+#ifdef ZALOS_PLATFORM_ANDROID
+// The Qt window stays "visible" while the activity is backgrounded; the
+// Android activity state decides whether the user can actually see messages
+// (and therefore whether they count as read / get Seen receipts).
+bool ZaloClient::windowEffectivelyVisible() const {
+    return m_windowVisible && !Platform::Android::appBackgrounded();
+}
+#endif
 
 void ZaloClient::setWindowVisible(bool visible) {
     if (m_windowVisible == visible) return;
@@ -3533,7 +3548,8 @@ void ZaloClient::showMessageNotification(const QString& threadId, const QString&
     request.body = hide ? L("Bạn có tin nhắn mới", "You have a new message") : body.left(200);
     request.category = QStringLiteral("im.received");
     request.actions = {{QStringLiteral("default"), L("Mở", "Open")},
-                       {QStringLiteral("mark-read"), L("Đánh dấu đã đọc", "Mark as read")}};
+                       {QStringLiteral("mark-read"), L("Đánh dấu đã đọc", "Mark as read")},
+                       {QStringLiteral("reply"), L("Trả lời", "Reply")}};
     request.inlineReply = !m_appLock->locked();
     request.replyPlaceholder = L("Trả lời…", "Reply…");
     m_notifications->show(QStringLiteral("thread:") + threadId, request);

@@ -598,6 +598,13 @@ int main(int argc, char* argv[]) {
     // Registers the Java->C++ callbacks (file picks, notification actions)
     // before any engine singleton can trigger them.
     Zalos::Core::Platform::Android::initBridge();
+    // Ask once up front (standard mobile pattern): mic+camera for calls,
+    // notifications for messages. Delayed so the activity is fully resumed —
+    // requestPermissions from a not-yet-resumed activity is a silent no-op.
+    QTimer::singleShot(3000, []() {
+        Zalos::Core::Platform::Android::requestMicPermission();
+        Zalos::Core::Platform::Android::requestNotificationPermission();
+    });
 #endif
     Zalos::Core::Network::GuardedNetworkAccessManagerFactory guardedNetworkFactory;
     QQmlApplicationEngine engine;

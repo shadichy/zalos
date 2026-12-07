@@ -40,6 +40,9 @@ public class PlatformBridge {
     public static native void pickResult(int requestId, String[] localPaths, String[] contentUris,
                                          boolean cancelled);
     public static native void notifyAction(int id, String action);
+    public static native void notifyReply(int id, String text);
+    public static native void screenFrame(int width, int height, int rowStride, byte[] rgba);
+    public static native void screenState(boolean active);
     public static native void notificationPermission(boolean granted);
 
     // ---- notifications ----------------------------------------------------
@@ -61,7 +64,8 @@ public class PlatformBridge {
      * Post a notification. actions is alternating [actionKey, actionLabel, ...];
      * the special key "default" becomes the content intent (tapping the body).
      */
-    public static void showNotification(int id, String title, String body, String channel, String[] actions) {
+    public static void showNotification(int id, String title, String body, String channel,
+                                        String[] actions, boolean inlineReply, String replyPlaceholder) {
         final Context ctx = MainActivity.instance();
         if (ctx == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -87,6 +91,22 @@ public class PlatformBridge {
             final PendingIntent pi = PendingIntent.getActivity(ctx, id * 16 + actionIndex(key), intent, flags);
             if ("default".equals(key)) {
                 builder.setContentIntent(pi);
+            } else if ("reply".equals(key) && inlineReply) {
+                final androidx.core.app.RemoteInput remoteInput =
+                        new androidx.core.app.RemoteInput.Builder("zalos_reply")
+                                .setLabel(replyPlaceholder != null ? replyPlaceholder : "Reply")
+                                .build();
+                final Intent replyIntent = new Intent(ctx, NotificationActionReceiver.class);
+                replyIntent.setAction("dev.cpfriend1721994.zalos.NOTIF_ACTION");
+                replyIntent.putExtra("zalos.notif.id", id);
+                replyIntent.putExtra("zalos.notif.action", "reply");
+                final PendingIntent replyPi = PendingIntent.getBroadcast(ctx, id * 16 + 15, replyIntent, flags);
+                final NotificationCompat.Action replyAction =
+                        new NotificationCompat.Action.Builder(0, label, replyPi)
+                                .addRemoteInput(remoteInput)
+                                .setAllowGeneratedReplies(false)
+                                .build();
+                builder.addAction(replyAction);
             } else {
                 builder.addAction(new NotificationCompat.Action(0, label, pi));
             }
@@ -256,6 +276,16 @@ public class PlatformBridge {
         return dir != null ? dir.getAbsolutePath() : "";
     }
 
+    // ---- screen share ------------------------------------------------------
+
+    public static void startScreenCapture() {
+        ScreenShareActivity.startScreenCapture(MainActivity.instance());
+    }
+
+    public static void stopScreenCapture() {
+        ScreenShareActivity.stopScreenCapture();
+    }
+
     // ---- system sounds -----------------------------------------------------
 
     /**
@@ -312,6 +342,71 @@ public class PlatformBridge {
 
     // ---- permissions -------------------------------------------------------
 
+    // ---- foreground service (the Android "tray") --------------------------
+
+    /**
+     * Keep the process alive in the background so the realtime socket stays
+     * connected and message notifications can be posted. Equivalent of the
+     * desktop system tray.
+     */
+    public static void startForegroundService() {
+        final Context ctx = MainActivity.instance();
+        if (ctx == null) return;
+        ForegroundService.start(ctx);
+    }
+
+    public static void stopForegroundService() {
+        final Context ctx = MainActivity.instance();
+        if (ctx == null) return;
+        ForegroundService.stop(ctx);
+    }
+
+    // ---- audio routing ------------------------------------------------------
+
+    private static android.media.AudioManager audioManager() {
+        final Context ctx = MainActivity.instance();
+        return ctx == null ? null
+                           : (android.media.AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+    }
+
+    /** Earpiece vs speakerphone routing for call audio. */
+    public static void setSpeakerphoneOn(boolean on) {
+        final android.media.AudioManager am = audioManager();
+        if (am == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            final int want = on ? android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                                : android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE;
+            for (final android.media.AudioDeviceInfo dev : am.getAvailableCommunicationDevices()) {
+                if (dev.getType() == want) {
+                    am.setCommunicationDevice(dev);
+                    return;
+                }
+            }
+        }
+        am.setSpeakerphoneOn(on);
+    }
+
+    public static boolean isSpeakerphoneOn() {
+        final android.media.AudioManager am = audioManager();
+        if (am == null) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            final android.media.AudioDeviceInfo dev = am.getCommunicationDevice();
+            return dev != null && dev.getType() == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+        }
+        return am.isSpeakerphoneOn();
+    }
+
+    private static boolean sBackgrounded;
+
+    /** True while the activity is not resumed (app in background). */
+    public static boolean isBackgrounded() {
+        return sBackgrounded;
+    }
+
+    public static void setActivityResumed(boolean resumed) {
+        sBackgrounded = !resumed;
+    }
+
     public static void requestNotificationPermission() {
         final MainActivity act = (MainActivity) MainActivity.instance();
         if (act == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -327,13 +422,19 @@ public class PlatformBridge {
     }
 
     public static void requestMicPermission() {
+        // Calls need RECORD_AUDIO (engine/AAudio) and CAMERA (video calls);
+        // one dialog covers both.
         final MainActivity act = (MainActivity) MainActivity.instance();
         if (act == null) return;
+        final ArrayList<String> missing = new ArrayList<>();
         if (act.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                == PackageManager.PERMISSION_GRANTED) {
+                != PackageManager.PERMISSION_GRANTED) missing.add(Manifest.permission.RECORD_AUDIO);
+        if (act.checkSelfPermission(Manifest.permission.CAMERA)
+                != PackageManager.PERMISSION_GRANTED) missing.add(Manifest.permission.CAMERA);
+        if (missing.isEmpty()) {
             notificationPermission(true); // reuse: any granted callback unblocks callers
             return;
         }
-        act.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 7003);
+        act.requestPermissions(missing.toArray(new String[0]), 7003);
     }
 }
