@@ -96,6 +96,11 @@ Message apiError(int code) {
     case 211: return make("Phiên bản Zalo bên người nhận chưa hỗ trợ thu hồi tin nhắn",
                           "The recipient's Zalo version doesn't support recalling messages");
     case 216: return make("Danh tính người dùng này không hợp lệ.", "This user's identity is invalid.");
+    case 219: return make("Số điện thoại không hợp lệ.", "This phone number is invalid.");
+    case 225: return make("Các bạn đã là bạn bè rồi.", "You're already friends with this person.");
+    case 227: return make("Bạn đã gửi lời mời kết bạn cho người này rồi.", "You've already sent this person a friend request.");
+    case 228: return make("Người này đã gửi lời mời kết bạn cho bạn. Hãy mở Zalo để chấp nhận.",
+                          "This person already sent you a friend request. Open Zalo to accept it.");
     case 301: return make("Bạn đã thu hồi quá số lần cho phép. Vui lòng thử lại sau 24 giờ.",
                           "You've recalled too many times. Please try again in 24 hours.");
     case 120: return make("Zalo: Hiện tại bạn không thể nhắn tin cho người lạ.",

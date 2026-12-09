@@ -1,4 +1,5 @@
 #include "zalo_client_internal.h"
+#include "platform/android/android_platform.h"
 #include "platform/app_settings.h"
 #include "platform/background_portal.h"
 #include "platform/print_portal.h"
@@ -1409,6 +1410,14 @@ void ZaloClient::restartApp() {
     emit restartRequested();
 }
 
+void ZaloClient::quitApp() {
+    qWarning("[zalos] quitApp: calling finishActivity");
+    // finishActivity() ends the Android activity; QGuiApplication::quit() alone
+    // does not end the Qt activity on Android.
+    Platform::Android::finishActivity();
+    QGuiApplication::quit();
+}
+
 QString ZaloClient::appVersion() const {
 #ifdef ZALOS_APP_VERSION
     return QStringLiteral(ZALOS_APP_VERSION);
@@ -1707,6 +1716,7 @@ QVariantMap ZaloClient::deriveSrtpKeys(const QString& sessId) {
 }
 
 void ZaloClient::notifyIncomingCallDbus(const QString& callerName) {
+    qWarning("[zalos] incoming call notify: caller=%s", qPrintable(callerName));
     Platform::DesktopNotifications::Request request;
     request.title = m_antiPeeking || m_appLock->locked() ? L("Cuộc gọi đến", "Incoming call")
                                   : L("Cuộc gọi đến từ %1", "Incoming call from %1").arg(callerName);

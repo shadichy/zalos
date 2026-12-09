@@ -2,6 +2,9 @@
 #include "zalo_client_internal.h"
 #include "bank_catalog.h"
 #include "platform/app_settings.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_bridge.h"
+#endif
 #include "json_view.h"
 #include "guarded_network_access_manager.h"
 
@@ -840,6 +843,8 @@ Models::MessageItem ZaloClient::toMessageItem(const QJsonObject& msg, bool isGro
 }
 
 void ZaloClient::handleIncomingMessages(const QJsonArray& messages, bool isGroup, bool isOld) {
+    qWarning("[zalos] incoming msgs: n=%d group=%d old=%d cur=%s", messages.size(), int(isGroup), int(isOld),
+             qPrintable(m_currentConvId));
     if (isOld) setSyncing(false);
     if (!isOld && m_readPointSyncTimer && m_readPointSyncTimer->isActive()) {
         const qint64 untilDeadline = kReadPointMaxWaitMs - m_readPointSyncFirstAsk.elapsed();
@@ -972,7 +977,8 @@ void ZaloClient::handleIncomingMessages(const QJsonArray& messages, bool isGroup
         bool numericId = false;
         const qulonglong numericMsgId = item.id.toULongLong(&numericId);
         const bool alreadyRead = numericId && numericMsgId > 0 && numericMsgId <= readPointOf(threadId);
-        const bool unread = fresh && !quiet && (threadId != m_currentConvId || !m_windowVisible) && !alreadyRead;
+        const bool unread = fresh && !quiet
+            && (threadId != m_currentConvId || !windowEffectivelyVisible()) && !alreadyRead;
         bool hasMention = false;
         if (unread && !m_myUid.isEmpty()) {
             for (const auto& men : item.mentions) {
@@ -988,12 +994,28 @@ void ZaloClient::handleIncomingMessages(const QJsonArray& messages, bool isGroup
             if (threadId != m_currentConvId && !isThreadMuted(threadId)) m_hiddenChats->markUnread(item.ts);
         } else if (fresh && !isThreadMuted(threadId)) {
             const auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
-            const bool focused = app && app->focusWindow();
+            bool focused = app && app->focusWindow();
+#ifdef ZALOS_PLATFORM_ANDROID
+            // The Qt window stays "focused" even when the activity is in the
+            // background; use the real activity state instead.
+            focused = !Platform::Android::appBackgrounded();
+#endif
             const bool callRinging = m_calls
                 && (m_calls->phase() == QLatin1String("incoming") || m_calls->phase() == QLatin1String("outgoing"));
             if (threadId != m_currentConvId || !focused) {
+#ifdef ZALOS_PLATFORM_ANDROID
+                qWarning("[zalos] notify gate: conv=%s bg=%d focused=%d sound=%d newmsg=%d",
+                         qPrintable(threadId), int(Platform::Android::appBackgrounded()), int(focused),
+                         int(m_notifySound), int(m_notifyNewMessage));
+#endif
                 if (m_notifySound && !callRinging) pendingSound = true;
+#ifdef ZALOS_PLATFORM_ANDROID
+                // On mobile a message for another conversation should notify even
+                // while the app is foreground — the user is reading another chat.
+                if (m_notifyNewMessage && (!focused || threadId != m_currentConvId)) {
+#else
                 if (m_notifyNewMessage && !focused) {
+#endif
                     const QString title = isGroup ? m_groups.value(threadId).name : senderDisplay;
                     const QString body = (isGroup && item.messageType != QLatin1String("system") && !senderDisplay.isEmpty())
                                              ? (senderDisplay + QStringLiteral(": ") + preview)
@@ -1050,7 +1072,7 @@ void ZaloClient::handleIncomingMessages(const QJsonArray& messages, bool isGroup
     if (!byThread.isEmpty()) evictColdThreads();
     trimMessageCaches();
     sendDeliveredReceipts(receiptCandidates, isGroup);
-    if (m_windowVisible && byThread.contains(m_currentConvId)) {
+    if (windowEffectivelyVisible() && byThread.contains(m_currentConvId)) {
         sendSeenForCurrent();
         emit conversationStatusChanged();
     }
@@ -1632,7 +1654,8 @@ void ZaloClient::findUserByPhone(const QString& phone) {
 }
 
 void ZaloClient::sendFriendRequest(const QString& uid, const QString& message) {
-    m_apiClient->session()->sendFriendRequest(uid, message, [this](bool ok, const QJsonValue&, const QString& error, int) {
+    m_apiClient->session()->sendFriendRequest(uid, message, [this, uid](bool ok, const QJsonValue&, const QString& error, int code) {
+        qWarning("[zalos] friend req: ok=%d code=%d error=%s uid=%s", int(ok), code, qPrintable(error), qPrintable(uid));
         emit friendRequestFinished(ok, ok ? L("Đã gửi lời mời kết bạn.", "Friend request sent.")
                                           : L("Không gửi được lời mời: ", "Couldn't send the request: ") + friendlyError(error));
     });
@@ -2271,6 +2294,15 @@ void ZaloClient::trimMemoryForBackground() {
     releaseFreedMemory();
 }
 
+#ifdef ZALOS_PLATFORM_ANDROID
+// The Qt window stays "visible" while the activity is backgrounded; the
+// Android activity state decides whether the user can actually see messages
+// (and therefore whether they count as read / get Seen receipts).
+bool ZaloClient::windowEffectivelyVisible() const {
+    return m_windowVisible && !Platform::Android::appBackgrounded();
+}
+#endif
+
 void ZaloClient::setWindowVisible(bool visible) {
     if (m_windowVisible == visible) return;
     m_windowVisible = visible;
@@ -2419,10 +2451,19 @@ QString ZaloClient::suggestedMediaFileName(const QString& url) const {
 }
 
 QString ZaloClient::suggestedMediaSaveUrl(const QString& url) const {
+#ifdef ZALOS_PLATFORM_ANDROID
+    // Scoped storage: suggest a name; the SAF SaveFile dialog decides the real
+    // location (write-back goes through the bridge once the download lands).
+    Q_UNUSED(url)
+    return QUrl::fromLocalFile(QDir(Platform::Android::externalFilesDir(QStringLiteral("Download")))
+                                   .filePath(suggestedMediaFileName(url)))
+        .toString();
+#else
     QString dir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
     if (dir.isEmpty() || !QDir(dir).exists()) dir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     if (dir.isEmpty()) dir = QDir::homePath();
     return QUrl::fromLocalFile(QDir(dir).filePath(suggestedMediaFileName(url))).toString();
+#endif
 }
 
 QString ZaloClient::downloadFileUrl(const QString& fileName) const {
@@ -2448,6 +2489,11 @@ void ZaloClient::saveMediaTo(const QString& url, const QString& destinationFileU
                         + (error.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(friendlyError(error))));
             return;
         }
+#ifdef ZALOS_PLATFORM_ANDROID
+        // If dest came from the SAF SaveFile dialog, flush the finished file
+        // into the content:// document the user created.
+        Platform::Android::writeBackSavedFile(dest);
+#endif
         emit notice(L("Đã lưu vào ", "Saved to ") + dest);
     });
 }
@@ -2671,6 +2717,9 @@ void ZaloClient::revealFile(const QString& path) {
         emit notice(L("Không tìm thấy tệp trên máy.", "The file wasn't found on this computer."));
         return;
     }
+#ifdef ZALOS_PLATFORM_ANDROID
+    openLocalFile(path);
+#else
     QDBusMessage msg = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.FileManager1"),
                                                       QStringLiteral("/org/freedesktop/FileManager1"),
                                                       QStringLiteral("org.freedesktop.FileManager1"),
@@ -2682,6 +2731,7 @@ void ZaloClient::revealFile(const QString& path) {
         watcher->deleteLater();
         if (QDBusPendingReply<>(*watcher).isError()) openLocalFile(dir);
     });
+#endif
 }
 
 QString ZaloClient::uniqueFilePath(const QString& dir, const QString& fileName) {
@@ -3512,7 +3562,8 @@ void ZaloClient::showMessageNotification(const QString& threadId, const QString&
     request.body = hide ? L("Bạn có tin nhắn mới", "You have a new message") : body.left(200);
     request.category = QStringLiteral("im.received");
     request.actions = {{QStringLiteral("default"), L("Mở", "Open")},
-                       {QStringLiteral("mark-read"), L("Đánh dấu đã đọc", "Mark as read")}};
+                       {QStringLiteral("mark-read"), L("Đánh dấu đã đọc", "Mark as read")},
+                       {QStringLiteral("reply"), L("Trả lời", "Reply")}};
     request.inlineReply = !m_appLock->locked();
     request.replyPlaceholder = L("Trả lời…", "Reply…");
     m_notifications->show(QStringLiteral("thread:") + threadId, request);

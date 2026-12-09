@@ -211,6 +211,8 @@ Item {
                         }
                         TapHandler {
                             acceptedButtons: Qt.RightButton
+
+                            enabled: !mainWindow.isMobile
                             onTapped: (point) => filterInputEditMenu.openAt(point.position)
                         }
                         Layout.fillWidth: true
