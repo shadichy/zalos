@@ -19,6 +19,7 @@ ZaloClient::ZaloClient(QObject* parent)
     : QObject(parent) {
     s_instance = this;
     m_ui = new Platform::UiState(this);
+#ifndef ZALOS_PLATFORM_ANDROID
     m_screenshot = new Platform::ScreenshotService(this);
     connect(m_screenshot, &Platform::ScreenshotService::hideWindowRequested, this, &ZaloClient::requestHideForScreenshot);
     connect(m_screenshot, &Platform::ScreenshotService::restoreWindowRequested, this, &ZaloClient::requestRestoreAfterScreenshot);
@@ -64,6 +65,7 @@ ZaloClient::ZaloClient(QObject* parent)
         }
         emit notice(L("Đã đưa ảnh chụp vào ô soạn thảo", "Added screenshot to composer"));
     });
+#endif // !ZALOS_PLATFORM_ANDROID
     m_voicePlayback = new Media::VoicePlayback(this);
     m_voicePlayback->setNextLookup([this](const QString& msgId) { return nextVoiceAfter(msgId); });
     m_voicePlayback->setLocalPathLookup([this](const QString& url) {

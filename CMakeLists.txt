@@ -90,6 +90,7 @@ if(ANDROID)
     set(ZALOS_PORTALS_SRC src/core/platform/android/portals_android.cpp
                           src/core/platform/android/android_platform.cpp
                           src/core/platform/android/android_bridge.cpp)
+    set(ZALOS_SCREENSHOT_SRC src/core/platform/screenshot_service.h src/core/platform/screenshot_service.cpp)
 else()
     set(ZALOS_TRAY_SRC src/core/platform/system_tray.cpp)
     set(ZALOS_MEDIA_CONTROLS_SRC src/core/platform/media_controls.cpp)
@@ -97,6 +98,7 @@ else()
     set(ZALOS_FILE_PICKER_SRC src/core/platform/file_picker.cpp)
     set(ZALOS_PORTALS_SRC src/core/call/portal_screen_cast.cpp
                                                                       src/core/platform/browser_session_reader.cpp)
+    set(ZALOS_SCREENSHOT_SRC src/core/platform/screenshot_service.h src/core/platform/screenshot_service.cpp)
 endif()
 
 include(GNUInstallDirs)
@@ -138,6 +140,8 @@ set(ZALOS_COMMON_SOURCES
     src/core/platform/middle_autoscroll.cpp
     src/core/platform/input_activity.h
     src/core/platform/input_activity.cpp
+    src/core/platform/input_method_control.h
+    src/core/platform/input_method_control.cpp
     src/core/platform/app_lock.h
     src/core/platform/app_lock.cpp
     src/core/platform/background_portal.h
@@ -188,6 +192,27 @@ set(ZALOS_COMMON_SOURCES
     src/core/models/message_model.cpp
     src/core/models/contact_model.h
     src/core/models/contact_model.cpp
+    src/core/models/poll_view.cpp
+    src/core/views/label_views.h
+    src/core/views/label_views.cpp
+    src/core/views/bank_views.h
+    src/core/views/bank_views.cpp
+    src/core/views/settings_views.h
+    src/core/views/settings_views.cpp
+    src/core/views/social_views.h
+    src/core/views/social_views.cpp
+    src/core/views/media_views.h
+    src/core/views/media_views.cpp
+    src/core/views/message_extra_views.h
+    src/core/views/message_extra_views.cpp
+    src/core/views/chat_pin_views.h
+    src/core/views/chat_pin_views.cpp
+    src/core/views/chat_reaction_views.h
+    src/core/views/chat_reaction_views.cpp
+    src/core/views/chat_suggest_views.h
+    src/core/views/chat_suggest_views.cpp
+    src/core/views/chat_composer_views.h
+    src/core/views/chat_composer_views.cpp
     src/core/platform/browser_session_reader.h
     src/core/platform/system_tray.h
     ${ZALOS_TRAY_SRC}
@@ -245,6 +270,8 @@ target_link_libraries(zalos_core_common PUBLIC
 set(ZALOS_APP_SOURCES
     src/core/call/call_bridge.h
     src/core/call/call_bridge.cpp
+    src/core/call/call_views.h
+    src/core/call/call_views.cpp
     src/core/platform/desktop_notifications.h
     ${ZALOS_NOTIFICATIONS_SRC}
     src/core/media/software_video_item.h
@@ -255,8 +282,9 @@ set(ZALOS_APP_SOURCES
     src/core/network/label_manager.cpp
     src/core/network/business_tools.h
     src/core/network/business_tools.cpp
-    src/core/platform/ui_prefs.h
-    src/core/platform/ui_prefs.cpp
+    src/core/platform/ui_state.h
+    src/core/platform/ui_state.cpp
+    ${ZALOS_SCREENSHOT_SRC}
     src/core/network/sticker_store.h
     src/core/network/sticker_store.cpp
     src/core/network/pin_board.h
@@ -285,6 +313,7 @@ set(ZALOS_APP_SOURCES
     src/core/network/zalo_client_polls.cpp
     src/core/platform/theme_manager.h
     src/core/platform/theme_manager.cpp
+    src/core/platform/text_utils.cpp
     src/core/platform/icon_image_provider.h
     src/core/platform/icon_image_provider.cpp
     src/core/platform/dependency_report.cpp
