@@ -1,6 +1,6 @@
 #include "business_tools.h"
 
-#include "platform/ui_prefs.h"
+#include "platform/ui_state.h"
 #include "zalo_client_internal.h"
 
 #include <QPointer>
