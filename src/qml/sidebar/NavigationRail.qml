@@ -279,9 +279,18 @@ Rectangle {
                 cursorShape: Qt.PointingHandCursor
                 hoverEnabled: true
                 onClicked: {
-                    if (!accountMenu.opened) accountMenu.open();
+                    if (mainWindow.isMobile) {
+                        // Touch: hover never sticks, so a tap must toggle the
+                        // menu; the hover-driven open/close below would open it
+                        // and immediately schedule its close.
+                        if (accountMenu.opened) accountMenu.close();
+                        else accountMenu.open();
+                    } else if (!accountMenu.opened) {
+                        accountMenu.open();
+                    }
                 }
                 onContainsMouseChanged: {
+                    if (mainWindow.isMobile) return;
                     if (containsMouse) {
                         if (!accountMenu.opened) accountMenu.open();
                     } else {
@@ -406,6 +415,7 @@ Rectangle {
             tip: I18n.t("Công cụ zBusiness", "zBusiness Tools")
             active: bizMenu.opened
             onHoveredChanged: {
+                if (mainWindow.isMobile) return;
                 if (hovered) {
                     if (!bizMenu.opened) bizMenu.open();
                 } else {
@@ -413,7 +423,12 @@ Rectangle {
                 }
             }
             onClicked: {
-                if (!bizMenu.opened) bizMenu.open();
+                if (mainWindow.isMobile) {
+                    if (bizMenu.opened) bizMenu.close();
+                    else bizMenu.open();
+                } else if (!bizMenu.opened) {
+                    bizMenu.open();
+                }
             }
         }
     }

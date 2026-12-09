@@ -16,6 +16,7 @@ namespace Zalos::Core::Network {
 using namespace Detail;
 
 void ZaloClient::openSettings(const QString& initialTab) {
+    qWarning("[zalos] openSettings tab=%s", qPrintable(initialTab));
     loadServerSettings();
     m_ui->showSettings(initialTab);
 }

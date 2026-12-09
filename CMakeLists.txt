@@ -342,7 +342,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(zalos_app PRIVATE $<$<CONFIG:Release>:-Os>)
 endif()
 
-set_source_files_properties(src/qml/common/Theme.qml src/qml/common/I18n.qml src/qml/common/ImageViewerState.qml src/qml/common/UiWindow.qml src/qml/common/MediaSource.qml
+set_source_files_properties(src/qml/common/Theme.qml src/qml/common/I18n.qml src/qml/common/ImageViewerState.qml src/qml/common/UiWindow.qml src/qml/common/MediaSource.qml src/qml/common/JsonField.qml
     PROPERTIES
         QT_QML_SINGLETON_TYPE TRUE
 )
@@ -390,6 +390,7 @@ qt_add_qml_module(zalos_app
         src/qml/settings/SettingsStorageTab.qml
         src/qml/settings/SettingsSyncTab.qml
         src/qml/settings/SettingsAboutTab.qml
+        src/qml/settings/SettingsNavigationTab.qml
         src/qml/settings/SettingsGeneralTab.qml
         src/qml/settings/SettingsAppearanceTab.qml
         src/qml/settings/SettingsChatTab.qml
@@ -466,6 +467,7 @@ qt_add_qml_module(zalos_app
         src/qml/common/ZRadio.qml
         src/qml/common/ZRoundedImage.qml
         src/qml/common/MediaSource.qml
+        src/qml/common/JsonField.qml
         src/qml/common/ZSticker.qml
         src/qml/common/PopupHost.qml
         src/qml/chat/PinDetailHost.qml
