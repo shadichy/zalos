@@ -1671,6 +1671,7 @@ QVariantMap ZaloClient::deriveSrtpKeys(const QString& sessId) {
 }
 
 void ZaloClient::notifyIncomingCallDbus(const QString& callerName) {
+    qWarning("[zalos] incoming call notify: caller=%s", qPrintable(callerName));
     Platform::DesktopNotifications::Request request;
     request.title = m_antiPeeking || m_appLock->locked() ? L("Cuộc gọi đến", "Incoming call")
                                   : L("Cuộc gọi đến từ %1", "Incoming call from %1").arg(callerName);

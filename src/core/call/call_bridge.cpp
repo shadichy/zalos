@@ -968,8 +968,13 @@ void CallBridge::sendSignalRequest(int command, const QString& path, const QJson
     m_session->apiGet("voice_call", path, params,
         [this, self, gen, command, callId, path, params, mayEnableGroup](bool ok, const QJsonValue& data,
                                                                           const QString& error, int code) {
-            if (!ok && (command == 405 || command == 406 || command == 409 || command == 12437 || command == 12438)) {
+            if (!ok && (command == 402 || command == 405 || command == 406 || command == 409 || command == 12437 || command == 12438)) {
                 qWarning() << "CallBridge signal" << command << path << "failed:" << code << error;
+            }
+            if (command == 402) {
+                qWarning("[zalos] accept 402: ok=%d code=%d error=%s hasSess=%d", int(ok), code,
+                         qPrintable(error), int(!data.toObject().value("sessId").toString().isEmpty()
+                                                 || data.toObject().value("session") != QJsonValue::Undefined));
             }
             if (!self || gen != m_engineGen) return;
             if (ok && mayEnableGroup && m_session) {
@@ -1381,6 +1386,7 @@ void CallBridge::handleVoipControl(const QJsonObject& rawContent) {
         content["data"] = QJsonDocument::fromJson(content.value("data").toString().toUtf8()).object();
     }
     const QString act = content.value("act").toString();
+    qWarning("[zalos] voip control: act=%s engine=%d", qPrintable(act), int(m_process != nullptr));
     qint64 ts = content.value("data").toObject().value("ts").toVariant().toLongLong();
     ts = Zalos::Core::Network::epochMs(ts);
 
@@ -1390,7 +1396,13 @@ void CallBridge::handleVoipControl(const QJsonObject& rawContent) {
         content["inCallStatus"] = m_activePeer.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue("zalo");
     }
     if (!m_process && !incoming) return;
-    if (!ensureEngine()) return;
+    if (!ensureEngine()) {
+        if (!incoming) return;
+        // The previous call's engine may still be shutting down; queue the ring
+        // instead of dropping it (dropped rings surface as missed calls).
+        if (deferUntilEngineRetired([this, content]() { handleVoipControl(content); })) return;
+        return;
+    }
     sendToEngine({{"type", "control"}, {"data", content}});
 }
 
@@ -1617,7 +1629,11 @@ void CallBridge::refreshDevicesAsync() {
         for (const QCameraDevice& dev : QMediaDevices::videoInputs()) {
             const QString id = QString::fromUtf8(dev.id());
             const QString name = dev.description().isEmpty() ? id : dev.description();
-            const QVariantMap item{{"id", id}, {"name", name}};
+            const QString position = dev.position() == QCameraDevice::FrontFace
+                                         ? QStringLiteral("front")
+                                         : (dev.position() == QCameraDevice::BackFace ? QStringLiteral("back")
+                                                                                      : QStringLiteral("unknown"));
+            const QVariantMap item{{"id", id}, {"name", name}, {"position", position}};
             allCams.append(item);
             if (!Media::MediaUtils::isIrCamera(name)) nonIr.append(item);
         }
@@ -1678,7 +1694,22 @@ void CallBridge::selectCameraDevice(const QString& id) {
     QSettings settings;
     settings.setValue(QStringLiteral("call/cameraDevice"), id);
     emit devicesChanged();
-    if (m_cameraSender) m_cameraSender->setPreferredCameraId(id);
+    if (!m_cameraSender) return;
+    const bool wasOn = m_cameraOn && !m_screenShareOn;
+    if (wasOn) m_cameraSender->stop();
+    m_cameraSender->setPreferredCameraId(id);
+    if (wasOn) {
+        QString error;
+        cameraSender()->setEncodingEnabled(phase() == QLatin1String("connected"));
+        if (cameraSender()->start(&error)) {
+            m_cameraError.clear();
+            m_cameraSender->requestKeyFrame();
+        } else {
+            m_cameraError = error;
+            m_cameraOn = false;
+        }
+        emit cameraStateChanged();
+    }
 }
 
 #ifdef ZALOS_PLATFORM_ANDROID

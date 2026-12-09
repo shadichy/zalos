@@ -843,6 +843,8 @@ Models::MessageItem ZaloClient::toMessageItem(const QJsonObject& msg, bool isGro
 }
 
 void ZaloClient::handleIncomingMessages(const QJsonArray& messages, bool isGroup, bool isOld) {
+    qWarning("[zalos] incoming msgs: n=%d group=%d old=%d cur=%s", messages.size(), int(isGroup), int(isOld),
+             qPrintable(m_currentConvId));
     if (isOld) setSyncing(false);
     if (!isOld && m_readPointSyncTimer && m_readPointSyncTimer->isActive()) {
         const qint64 untilDeadline = kReadPointMaxWaitMs - m_readPointSyncFirstAsk.elapsed();
@@ -1001,8 +1003,19 @@ void ZaloClient::handleIncomingMessages(const QJsonArray& messages, bool isGroup
             const bool callRinging = m_calls
                 && (m_calls->phase() == QLatin1String("incoming") || m_calls->phase() == QLatin1String("outgoing"));
             if (threadId != m_currentConvId || !focused) {
+#ifdef ZALOS_PLATFORM_ANDROID
+                qWarning("[zalos] notify gate: conv=%s bg=%d focused=%d sound=%d newmsg=%d",
+                         qPrintable(threadId), int(Platform::Android::appBackgrounded()), int(focused),
+                         int(m_notifySound), int(m_notifyNewMessage));
+#endif
                 if (m_notifySound && !callRinging) pendingSound = true;
+#ifdef ZALOS_PLATFORM_ANDROID
+                // On mobile a message for another conversation should notify even
+                // while the app is foreground — the user is reading another chat.
+                if (m_notifyNewMessage && (!focused || threadId != m_currentConvId)) {
+#else
                 if (m_notifyNewMessage && !focused) {
+#endif
                     const QString title = isGroup ? m_groups.value(threadId).name : senderDisplay;
                     const QString body = (isGroup && item.messageType != QLatin1String("system") && !senderDisplay.isEmpty())
                                              ? (senderDisplay + QStringLiteral(": ") + preview)

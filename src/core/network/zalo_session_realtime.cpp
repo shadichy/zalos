@@ -13,6 +13,13 @@
 #include <QWebSocket>
 #include <QtEndian>
 
+namespace {
+std::atomic<int> s_wsRx{0};
+std::atomic<int> s_wsSent{0};
+QMutex s_wsRxCmdsMutex;
+QMap<int, int> s_wsRxCmds;
+}
+
 namespace Zalos::Core::Network {
 
 namespace {
@@ -23,11 +30,60 @@ void ZaloSession::scheduleWsReconnect() {
     if (m_secretKey.isEmpty() || m_wsReconnectTimer.isActive()) return;
     const int shift = qMin(m_wsReconnectAttempts++, 3);
     const int delayMs = qMin(30000, 5000 * (1 << shift));
+    qWarning("[zalos] ws: reconnect scheduled in %d ms (attempt %d)", delayMs, m_wsReconnectAttempts);
     m_wsReconnectTimer.start(delayMs);
 }
 
+} // namespace Zalos::Core::Network
+
+namespace Zalos::Core::Network {
+void wsTraceFrame(const QString& what) {
+    static QMutex lock;
+    QMutexLocker l(&lock);
+    const QString dir = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("logs"));
+    QDir().mkpath(dir);
+    QFile f(QDir(dir).filePath(QStringLiteral("ws_trace.log")));
+    if (!f.open(QIODevice::Append | QIODevice::Text)) return;
+    f.write(QStringLiteral("%1 %2\n").arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz")), what).toUtf8());
+}
+int s_wsSentLog() { return s_wsSent.load(); }
+int s_wsRxLog() { return s_wsRx.load(); }
+QString s_wsRxCmdLog() {
+    QMutexLocker l(&s_wsRxCmdsMutex);
+    QStringList parts;
+    for (auto it = s_wsRxCmds.cbegin(); it != s_wsRxCmds.cend(); ++it)
+        parts << QStringLiteral("%1/%2:x%3").arg(it.key() >> 8).arg(it.key() & 0xff).arg(it.value());
+    s_wsRxCmds.clear();
+    return parts.join(u' ');
+}
+void reportWsProbe() {
+    QStringList parts;
+    {
+        QMutexLocker l(&s_wsRxCmdsMutex);
+        for (auto it = s_wsRxCmds.cbegin(); it != s_wsRxCmds.cend(); ++it)
+            parts << QStringLiteral("%1/%2:x%3").arg(it.key() >> 8).arg(it.key() & 0xff).arg(it.value());
+        s_wsRxCmds.clear();
+    }
+    qWarning("[zalos] ws probe: rx=%d sent=%d cmds[%s]", s_wsRx.load(), s_wsSent.load(), qPrintable(parts.join(u' ')));
+    s_wsRx.store(0);
+    s_wsSent.store(0);
+}
+} // namespace Zalos::Core::Network
+
+namespace Zalos::Core::Network {
+
 void ZaloSession::probeRealtime() {
     if (m_secretKey.isEmpty() || m_replacedByOtherClient) return;
+    if (!onWsThread()) {
+        // Refresh the cookie header while we are on the main thread (the jar
+        // is not thread-safe), then continue on the realtime worker.
+        {
+            QMutexLocker l(&m_wsMutex);
+            m_wsCookieHeader = realtimeCookieHeader();
+        }
+        QMetaObject::invokeMethod(m_wsHost, [this]() { probeRealtime(); }, Qt::QueuedConnection);
+        return;
+    }
     m_wsReconnectAttempts = 0;
     m_wsReconnectTimer.stop();
     if (!m_ws) {
@@ -36,7 +92,6 @@ void ZaloSession::probeRealtime() {
     }
     if (!m_realtimeReady) {
         disconnectRealtime();
-    m_pendingWsFrames.clear();
         connectRealtime();
         return;
     }
@@ -44,17 +99,46 @@ void ZaloSession::probeRealtime() {
     m_pongWatchdog.start(Timeouts::kPongWatchdogMs);
 }
 
+QString ZaloSession::realtimeCookieHeader() const {
+    // Called on the main thread only (the cookie jar is not thread-safe).
+    QStringList cookieParts;
+    bool hasUin = false;
+    bool hasSek = false;
+    for (const QNetworkCookie& c : m_jar->cookiesForUrl(QUrl("https://chat.zalo.me/"))) {
+        const QByteArray name = c.name();
+        const bool authCookie = name == "zpw_uin" || name == "zpw_sek";
+        if (authCookie && c.value().isEmpty()) continue;
+        if (name == "zpw_uin") hasUin = true;
+        if (name == "zpw_sek") hasSek = true;
+        cookieParts << QString::fromUtf8(name) + "=" + QString::fromUtf8(c.value());
+    }
+    if (!hasUin && !m_uid.isEmpty()) cookieParts << QStringLiteral("zpw_uin=") + m_uid;
+    const QString sek = m_loginInfo.value(QStringLiteral("zpw_sek")).toString();
+    if (!hasSek && !sek.isEmpty()) cookieParts << QStringLiteral("zpw_sek=") + sek;
+    return cookieParts.join("; ");
+}
+
 void ZaloSession::connectRealtime() {
+    if (!onWsThread()) {
+        {
+            QMutexLocker l(&m_wsMutex);
+            m_wsCookieHeader = realtimeCookieHeader();
+        }
+        QMetaObject::invokeMethod(m_wsHost, [this]() { connectRealtime(); }, Qt::QueuedConnection);
+        return;
+    }
     m_wsReconnectTimer.stop();
     m_replacedByOtherClient = false;
     const QJsonArray urls = m_loginInfo.value("zpw_ws").toArray();
     if (urls.isEmpty() || m_ws) return;
 
     resetWsInbox();
-    m_ws = new QWebSocket(QStringLiteral("https://chat.zalo.me"), QWebSocketProtocol::VersionLatest, this);
-    connect(m_ws, &QWebSocket::binaryMessageReceived, this, &ZaloSession::onWsBinary);
-    connect(m_ws, &QWebSocket::textMessageReceived, this, [this](const QString&) { m_pongWatchdog.stop(); });
-    connect(m_ws, &QWebSocket::pong, this, [this](quint64, const QByteArray&) { m_pongWatchdog.stop(); });
+    m_ws = new QWebSocket(QStringLiteral("https://chat.zalo.me"), QWebSocketProtocol::VersionLatest);
+    connect(m_ws, &QWebSocket::binaryMessageReceived, this, &ZaloSession::onWsBinary, Qt::DirectConnection);
+    connect(m_ws, &QWebSocket::textMessageReceived, this, [this](const QString&) { m_pongWatchdog.stop(); },
+            Qt::DirectConnection);
+    connect(m_ws, &QWebSocket::pong, this, [this](quint64, const QByteArray&) { m_pongWatchdog.stop(); },
+            Qt::DirectConnection);
     QWebSocket* socket = m_ws;
     connect(m_ws, &QWebSocket::errorOccurred, this, [socket](QAbstractSocket::SocketError err) {
         qWarning() << "[ZaloSession] realtime socket error" << int(err) << socket->errorString();
@@ -82,38 +166,27 @@ void ZaloSession::connectRealtime() {
     });
 
     const QString base = urls.at(qMin(m_wsUrlIndex, int(urls.size()) - 1)).toString();
+    qWarning("[zalos] ws: connecting index=%d", m_wsUrlIndex);
     QUrl wsUrl = makeUrl(base, {{"t", QString::number(QDateTime::currentMSecsSinceEpoch())}});
     if (wsUrl.path().isEmpty()) wsUrl.setPath(QStringLiteral("/"));
     QNetworkRequest req(wsUrl);
     req.setHeader(QNetworkRequest::UserAgentHeader, m_userAgent);
     req.setRawHeader("Accept-Language", "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7");
     req.setRawHeader("Cache-Control", "no-cache");
-    QStringList cookieParts;
-    bool hasUin = false;
-    bool hasSek = false;
-    for (const QNetworkCookie& c : m_jar->cookiesForUrl(QUrl("https://chat.zalo.me/"))) {
-        const QByteArray name = c.name();
-        const bool authCookie = name == "zpw_uin" || name == "zpw_sek";
-        if (authCookie && c.value().isEmpty()) continue;
-        if (name == "zpw_uin") hasUin = true;
-        if (name == "zpw_sek") hasSek = true;
-        cookieParts << QString::fromUtf8(name) + "=" + QString::fromUtf8(c.value());
+    QByteArray cookieHeader;
+    {
+        QMutexLocker l(&m_wsMutex);
+        cookieHeader = m_wsCookieHeader.toUtf8();
     }
-    if (!hasUin && !m_uid.isEmpty()) {
-        cookieParts << QStringLiteral("zpw_uin=") + m_uid;
-    }
-    const QString sek = m_loginInfo.value(QStringLiteral("zpw_sek")).toString();
-    if (!hasSek && !sek.isEmpty()) {
-        cookieParts << QStringLiteral("zpw_sek=") + sek;
-    }
-    req.setRawHeader("Cookie", cookieParts.join("; ").toUtf8());
+    req.setRawHeader("Cookie", cookieHeader);
+    const int cookieCount = cookieHeader.isEmpty() ? 0 : int(cookieHeader.count(';')) + 1;
     QStringList queryKeys;
     for (const auto& item : QUrlQuery(req.url()).queryItems()) queryKeys << item.first;
     int headerBytes = 0;
     for (const QByteArray& name : req.rawHeaderList()) headerBytes += int(name.size() + req.rawHeader(name).size()) + 4;
     m_wsAttempt = QStringLiteral("host=%1 path=%2 query=%3 cookies=%4 headerBytes=%5 qt=%6")
                       .arg(req.url().host(), req.url().path(), queryKeys.join(','))
-                      .arg(cookieParts.size())
+                      .arg(cookieCount)
                       .arg(headerBytes)
                       .arg(QString::fromLatin1(qVersion()));
     m_ws->open(req);
@@ -121,6 +194,10 @@ void ZaloSession::connectRealtime() {
 }
 
 void ZaloSession::disconnectRealtime() {
+    if (!onWsThread()) {
+        QMetaObject::invokeMethod(m_wsHost, [this]() { disconnectRealtime(); }, Qt::QueuedConnection);
+        return;
+    }
     m_wsReconnectTimer.stop();
     m_pingTimer.stop();
     m_pongWatchdog.stop();
@@ -304,6 +381,17 @@ void ZaloSession::enqueuePendingWsFrame(int cmd, int subCmd, QJsonObject data, c
 }
 
 void ZaloSession::sendWs(int cmd, int subCmd, QJsonObject data, const QString& reqIdKey) {
+    if (qEnvironmentVariableIntValue("ZALOS_WS_TRACE", 0) != 0)
+        wsTraceFrame(QStringLiteral(">> %1/%2").arg(cmd).arg(subCmd));
+    if (!onWsThread()) {
+        s_wsSent.fetch_add(1, std::memory_order_relaxed);
+        QMetaObject::invokeMethod(m_wsHost,
+            [this, cmd, subCmd, data = std::move(data), reqIdKey]() mutable {
+                sendWs(cmd, subCmd, std::move(data), reqIdKey);
+            }, Qt::QueuedConnection);
+        return;
+    }
+    s_wsSent.fetch_add(1, std::memory_order_relaxed);
     if (!m_ws) return;
     const auto state = m_ws->state();
     if (state == QAbstractSocket::ConnectingState || (state == QAbstractSocket::ConnectedState && !m_realtimeReady)) {
@@ -341,6 +429,17 @@ void ZaloSession::drainWsInbox() {
 }
 
 void ZaloSession::onWsBinary(const QByteArray& frame) {
+    s_wsRx.fetch_add(1, std::memory_order_relaxed);
+    if (frame.size() >= 4) {
+        const int cmd = qFromLittleEndian<quint16>(frame.constData() + 1);
+        const int subCmd = static_cast<quint8>(frame.at(3));
+        {
+            QMutexLocker l(&s_wsRxCmdsMutex);
+            ++s_wsRxCmds[(cmd << 8) | subCmd];
+        }
+        if (qEnvironmentVariableIntValue("ZALOS_WS_TRACE", 0) != 0)
+            wsTraceFrame(QStringLiteral("<< %1/%2").arg(cmd).arg(subCmd));
+    }
     m_pongWatchdog.stop();
     if (frame.size() < 4) return;
     constexpr qsizetype kWsOffloadBytes = 32 * 1024;
@@ -372,7 +471,10 @@ void ZaloSession::onWsBinary(const QByteArray& frame) {
         const QJsonObject jsonData = ok ? QJsonDocument::fromJson(json).object().value("data").toObject() : QJsonObject();
         ZaloSession* target = self.data();
         if (!target) return;
-        QMetaObject::invokeMethod(target, [self, entry, parsed, json, jsonData, ok, gen]() {
+        // Dispatch back onto the realtime worker, NOT the session (main
+        // thread): Qt suspends the main event loop in background, which
+        // stalled every >32 KB frame until the app was resumed.
+        QMetaObject::invokeMethod(target->m_wsHost, [self, entry, parsed, json, jsonData, ok, gen]() {
             if (!self || gen != self->m_wsInboxGen) return;
             entry->parsed = parsed;
             entry->json = json;
@@ -405,8 +507,12 @@ void ZaloSession::handleWsFrame(const WsInboxEntry& entry) {
         }
         const int interval = m_serverSettings.value("features").toObject().value("socket").toObject()
                                  .value("ping_interval").toInt(60000);
-        m_pingTimer.start(qMax(10000, interval));
+        // Keep the cadence tight: the server stops pushing events to
+        // connections that go quiet, which killed background delivery when we
+        // honored its (much longer) ping_interval verbatim.
+        m_pingTimer.start(qBound(15000, interval, 30000));
         m_wsReconnectAttempts = 0;
+        qWarning("[zalos] ws: realtime ready (key=%d queues=%d)", int(!m_cipherKey.isEmpty()), int(m_serverQueues.size()));
         m_realtimeReady = true;
         emit realtimeStateChanged(true);
         pullServerQueues();

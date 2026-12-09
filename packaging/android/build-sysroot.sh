@@ -127,7 +127,7 @@ cd $SRC
 rm -rf openh264-2.7.0 && tar xf v2.7.0.tar.gz
 cd openh264-2.7.0
 meson setup build --cross-file /opt/ndk-aarch64-meson.ini \
-  --prefix=$PREFIX -Dtests=disabled -Ddefault_library=static >/dev/null
+  --prefix=$PREFIX -Dtests=disabled -Ddefault_library=both >/dev/null
 ninja -C build >/dev/null
 ninja -C build install >/dev/null
 

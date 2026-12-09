@@ -9,6 +9,7 @@
 #include "subprocess.h"
 
 #include <aaudio/AAudio.h>
+#include <dlfcn.h>
 
 #include <atomic>
 #include <cerrno>
@@ -192,6 +193,18 @@ std::unique_ptr<Process> Process::spawnAndroidAudio(const std::vector<std::strin
     AAudioStreamBuilder_setSampleRate(builder, kSampleRate);
     AAudioStreamBuilder_setChannelCount(builder, kChannelCount);
     AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_I16);
+    // Route through the communication path (call volume slider, earpiece/speaker
+    // follows AudioManager.setCommunicationDevice) instead of media playback.
+    // Both builders are API 28+; resolve dynamically so the engine still builds
+    // against the API 26 headers.
+    if (void* lib = dlopen("libaaudio.so", RTLD_NOW | RTLD_GLOBAL)) {
+        using SetUsageT = void (*)(AAudioStreamBuilder*, aaudio_usage_t);
+        using SetContentTypeT = void (*)(AAudioStreamBuilder*, aaudio_content_type_t);
+        if (auto setUsage = reinterpret_cast<SetUsageT>(dlsym(lib, "AAudioStreamBuilder_setUsage")))
+            setUsage(builder, AAUDIO_USAGE_VOICE_COMMUNICATION);
+        if (auto setContentType = reinterpret_cast<SetContentTypeT>(dlsym(lib, "AAudioStreamBuilder_setContentType")))
+            setContentType(builder, AAUDIO_CONTENT_TYPE_SPEECH);
+    }
     AAudioStreamBuilder_setDataCallback(builder, SpeakerPipe::outputCallback, spk);
     AAudioStreamBuilder_setErrorCallback(builder,
         [](AAudioStream*, void* userData, aaudio_result_t) {
@@ -206,10 +219,18 @@ std::unique_ptr<Process> Process::spawnAndroidAudio(const std::vector<std::strin
         delete spk;
         return nullptr;
     }
-    AAudioStream_requestStart(spk->stream);
+    const aaudio_result_t startResult = AAudioStream_requestStart(spk->stream);
+    fprintf(stderr, "[zcall-audio] speaker stream: open ok, start=%d (%s) state=%d dev=%d perf=%d buffersize=%d\n",
+            int(startResult), AAudio_convertResultToText(startResult),
+            int(AAudioStream_getState(spk->stream)), int(AAudioStream_getDeviceId(spk->stream)),
+            int(AAudioStream_getPerformanceMode(spk->stream)), int(AAudioStream_getBufferSizeInFrames(spk->stream)));
+    fflush(stderr);
 
     spk->reader = std::thread([spk]() {
         std::vector<uint8_t> chunk(3200);
+        double lastWatch = 0;
+        long long lastRead = -1;
+        using Clock = std::chrono::steady_clock;
         while (!spk->stop.load()) {
             const ssize_t got = ::read(spk->fd, chunk.data(), chunk.size());
             if (got > 0) {
@@ -221,6 +242,17 @@ std::unique_ptr<Process> Process::spawnAndroidAudio(const std::vector<std::strin
                 }
             } else if (got == 0 || (got < 0 && errno != EINTR)) {
                 break; // writer closed (end of call) or error
+            }
+            using Clock = std::chrono::steady_clock;
+            const double now = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
+            if (now - lastWatch >= 3) {
+                lastWatch = now;
+                const long long read = static_cast<long long>(AAudioStream_getFramesRead(spk->stream));
+                fprintf(stderr, "[zcall-audio] speaker watch: state=%d framesRead=%lld (delta %lld) ringUsed=%zu\n",
+                        int(AAudioStream_getState(spk->stream)), read, read - lastRead,
+                        size_t((spk->ring.tail + spk->ring.buf.size() - spk->ring.head) % spk->ring.buf.size()));
+                fflush(stderr);
+                lastRead = read;
             }
         }
         spk->stop.store(true);

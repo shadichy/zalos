@@ -128,6 +128,7 @@ void ensureNotificationChannels() {
 void showNotification(uint id, const QString& title, const QString& body, const QString& channel,
                       const QList<QPair<QString, QString>>& actions,
                       bool inlineReply, const QString& replyPlaceholder) {
+    qWarning("[zalos] notify: id=%u channel=%s title=%s", id, qPrintable(channel), qPrintable(title));
     QJniObject jTitle = QJniObject::fromString(title);
     QJniObject jBody = QJniObject::fromString(body);
     QJniObject jChannel = QJniObject::fromString(channel);

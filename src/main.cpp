@@ -597,6 +597,7 @@ int main(int argc, char* argv[]) {
 #ifdef ZALOS_PLATFORM_ANDROID
     // Registers the Java->C++ callbacks (file picks, notification actions)
     // before any engine singleton can trigger them.
+    qputenv("ZALOS_CAM_TRACE", "1");
     Zalos::Core::Platform::Android::initBridge();
     // Ask once up front (standard mobile pattern): mic+camera for calls,
     // notifications for messages. Delayed so the activity is fully resumed —

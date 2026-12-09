@@ -30,6 +30,18 @@ constexpr size_t kMaxEndedCalls = 256;
 constexpr size_t kMaxMemberVideos = 64;
 const QString kCodec = QStringLiteral("[{\"dynamicFptime\":0,\"frmPtime\":20,\"name\":\"opus/16000/1\",\"payload\":112}]\n");
 
+// The codec list mirrors what this call can actually carry. Payload type
+// numbers are wire-format constants from Zalo's signaling. The engine itself
+// relays H264 NAL units without transcoding - encode/decode happens in the
+// UI process, which only offers video calls when its encoder/decoder stack
+// is available (CallBridge::videoSupported). A video call therefore always
+// declares H264 here.
+QString codecList(bool video) {
+    if (!video) return kCodec;
+    return QStringLiteral("[{\"dynamicFptime\":0,\"frmPtime\":20,\"name\":\"opus/16000/1\",\"payload\":112},"
+                          "{\"name\":\"h264\",\"payload\":97}]\n");
+}
+
 int envMs(const char* name, int fallback) {
     const double d = js::number(QJsonValue(qEnvironmentVariable(name)));
     if (!qEnvironmentVariableIsSet(name)) return fallback;
@@ -177,7 +189,11 @@ void EngineCore::makeCall(const QJsonObject& data) {
     m_call = c;
     send(QStringLiteral("update"), QStringLiteral("callState"), {{"state", "incall"}});
     send(QStringLiteral("response"), QStringLiteral("show"), {{"error", 0}, {"extendData", "success"}});
-    send(QStringLiteral("sendSignal"), 401, {{"callId", c->callId}, {"calleeId", c->peerId}, {"codec", "[]\n"}, {"type", c->type}});
+    // The invite's codec list is what the callee's client reads to decide
+    // whether the caller supports video — an empty list makes the peer show
+    // "remote device does not support video calls".
+    send(QStringLiteral("sendSignal"), 401, {{"callId", c->callId}, {"calleeId", c->peerId},
+                                             {"codec", codecList(isNum(c->type, 3))}, {"type", c->type}});
     if (isNum(c->type, 3)) camMic();
     UiOpen o;
     o.title = c->peerName.isEmpty() ? QStringLiteral("Zalo") : c->peerName;
@@ -476,9 +492,12 @@ void EngineCore::answer(bool camStartOff) {
                                    ? m_media->localCandidates(best ? best->publicAddr : std::nullopt)
                                    : QJsonArray();
         QJsonObject extra{{"numServers", 0}, {"p2p", p2p}, {"sP2P", 1}, {"select2side", 1}, {"supportCallBusy", 0}};
+        // The answer's codec list is what the caller's client reads to decide
+        // whether the callee supports video - an audio-only list makes the
+        // peer show "remote device does not support video calls".
         QJsonObject data{{"callId", c->callId},
                          {"callerId", c->peerId},
-                         {"codec", kCodec},
+                         {"codec", codecList(isNum(c->type, 3))},
                          {"extendData", jsonCpp(extendData(*c, c->server, std::nullopt, extra))},
                          {"session", c->sessId},
                          {"status", 0}};

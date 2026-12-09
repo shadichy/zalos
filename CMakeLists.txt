@@ -483,7 +483,7 @@ if(ANDROID)
         QT_ANDROID_VERSION_CODE "1"
         QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
         QT_ANDROID_MIN_SDK_VERSION "26"
-        QT_ANDROID_EXTRA_LIBS "/opt/zalos-android-sysroot/lib/libssl_3.so;/opt/zalos-android-sysroot/lib/libcrypto_3.so"
+        QT_ANDROID_EXTRA_LIBS "/opt/zalos-android-sysroot/lib/libssl_3.so;/opt/zalos-android-sysroot/lib/libcrypto_3.so;/opt/zalos-android-sysroot/lib/libopenh264.so"
     )
 endif()
 set_target_properties(zalos PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)

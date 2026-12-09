@@ -18,6 +18,16 @@ public class MainActivity extends QtActivity {
         // Notification taps with actions re-deliver the launch intent.
         PlatformBridge.handleNotifIntent(getIntent());
         PlatformBridge.initNotifications();
+        // Debug hook: adb shell am start ... --ez zalos_test_notif true posts a
+        // sample message notification through the normal Java path.
+        if (getIntent() != null && getIntent().getBooleanExtra("zalos_test_notif", false)) {
+            final boolean inline = getIntent().getBooleanExtra("zalos_test_inline", false);
+            PlatformBridge.showNotification(99990, "Zalos test", inline ? "Inline-reply path" : "Notification path works",
+                    "messages", new String[]{"default", "Open", "mark-read", "Mark as read", "reply", "Reply"},
+                    inline, "Reply…");
+            getIntent().removeExtra("zalos_test_notif");
+            getIntent().removeExtra("zalos_test_inline");
+        }
         // Keep the process (and the realtime socket) alive in the background —
         // the Android counterpart of the desktop tray.
         ForegroundService.start(this);
@@ -33,6 +43,38 @@ public class MainActivity extends QtActivity {
     protected void onPause() {
         super.onPause();
         PlatformBridge.setActivityResumed(false);
+        keepQtEventLoopAlive();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        keepQtEventLoopAlive();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) keepQtEventLoopAlive();
+    }
+
+    /**
+     * Qt suspends its main event loop when the activity stops, which freezes
+     * message/notification processing while the app is backgrounded.
+     * Re-assert ApplicationActive after the Qt delegate runs so the loop keeps
+     * spinning; the process stays alive via the foreground service. Our own
+     * background gate (setActivityResumed) is separate and stays accurate, so
+     * notifications are only suppressed for the visible conversation.
+     */
+    private void keepQtEventLoopAlive() {
+        try {
+            final Class<?> c = Class.forName("org.qtproject.qt.android.QtNative");
+            final java.lang.reflect.Method m = c.getDeclaredMethod("setApplicationState", int.class);
+            m.setAccessible(true);
+            m.invoke(null, 4); // QtNative.ApplicationState.ApplicationActive
+        } catch (Throwable t) {
+            android.util.Log.w("Zalos", "keepQtEventLoopAlive failed", t);
+        }
     }
 
     @Override
@@ -51,6 +93,11 @@ public class MainActivity extends QtActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode >= 9000 && requestCode < 10000) {
+            // MediaProjection consent (ScreenShareActivity.REQUEST_CODE=9001).
+            ScreenShareActivity.handleConsentResult(this, requestCode, resultCode, data);
+            return;
+        }
         if (requestCode >= 1000 && requestCode < 2000) {
             // startIntentSenderForResultSync offset the picker requestId into the
             // 1000..1999 activity-code range; translate back before dispatching.

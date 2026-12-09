@@ -66,6 +66,7 @@ public class PlatformBridge {
      */
     public static void showNotification(int id, String title, String body, String channel,
                                         String[] actions, boolean inlineReply, String replyPlaceholder) {
+        android.util.Log.w("Zalos", "java showNotification id=" + id + " channel=" + channel + " title=" + title);
         final Context ctx = MainActivity.instance();
         if (ctx == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -79,6 +80,13 @@ public class PlatformBridge {
                 .setContentText(body)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true);
+        final boolean isCall = CHANNEL_CALLS.equals(channel);
+        if (isCall) {
+            // Incoming-call ringing: ongoing, category CALL, full-screen intent so
+            // it heads-up even while the app is foreground and shows on the lock screen.
+            builder.setOngoing(true);
+            builder.setCategory(NotificationCompat.CATEGORY_CALL);
+        }
         final int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         for (int i = 0; actions != null && i + 1 < actions.length; i += 2) {
             final String key = actions[i];
@@ -91,6 +99,7 @@ public class PlatformBridge {
             final PendingIntent pi = PendingIntent.getActivity(ctx, id * 16 + actionIndex(key), intent, flags);
             if ("default".equals(key)) {
                 builder.setContentIntent(pi);
+                if (isCall) builder.setFullScreenIntent(pi, true);
             } else if ("reply".equals(key) && inlineReply) {
                 final androidx.core.app.RemoteInput remoteInput =
                         new androidx.core.app.RemoteInput.Builder("zalos_reply")
@@ -100,7 +109,10 @@ public class PlatformBridge {
                 replyIntent.setAction("dev.cpfriend1721994.zalos.NOTIF_ACTION");
                 replyIntent.putExtra("zalos.notif.id", id);
                 replyIntent.putExtra("zalos.notif.action", "reply");
-                final PendingIntent replyPi = PendingIntent.getBroadcast(ctx, id * 16 + 15, replyIntent, flags);
+                // RemoteInput must be able to write the reply text into the
+                // PendingIntent, so this one has to be MUTABLE.
+                final PendingIntent replyPi = PendingIntent.getBroadcast(ctx, id * 16 + 15, replyIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
                 final NotificationCompat.Action replyAction =
                         new NotificationCompat.Action.Builder(0, label, replyPi)
                                 .addRemoteInput(remoteInput)
@@ -115,8 +127,9 @@ public class PlatformBridge {
             final NotificationManager nm =
                     (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             nm.notify(id, builder.build());
-        } catch (Exception e) {
-            // Notifications silently unavailable (permission revoked mid-run).
+        } catch (Throwable t) {
+            // Never swallow silently: log the full reason the post failed.
+            android.util.Log.w("Zalos", "notify failed id=" + id, t);
         }
     }
 
@@ -125,6 +138,7 @@ public class PlatformBridge {
     }
 
     public static void cancelNotification(int id) {
+        android.util.Log.w("Zalos", "java cancelNotification id=" + id);
         final Context ctx = MainActivity.instance();
         if (ctx == null) return;
         ((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(id);

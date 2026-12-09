@@ -54,22 +54,46 @@ public class ScreenShareActivity extends Activity {
         startActivityForResult(mgr.createScreenCaptureIntent(), REQUEST_CODE);
     }
 
+    /** Consent result handed to the foreground service (set by onActivityResult). */
+    private static int sPendingResultCode;
+    private static Intent sPendingResultData;
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        finish();
+        handleConsentResult(this, requestCode, resultCode, data);
+    }
+
+    /** The consent result lands in whichever activity requested it (usually
+     * MainActivity); both paths funnel here. */
+    public static void handleConsentResult(Context context, int requestCode, int resultCode, Intent data) {
+        android.util.Log.w("Zalos", "screen share consent: req=" + requestCode + " result=" + resultCode
+                + " data=" + (data != null));
         if (requestCode != REQUEST_CODE || resultCode != RESULT_OK || data == null) {
             PlatformBridge.screenState(false);
             return;
         }
-        // Android 14+: the mediaProjection foreground service must be running
-        // before getMediaProjection() is called.
-        ForegroundService.startProjection(this);
+        // Android 14+: the mediaProjection foreground service must be RUNNING
+        // (already switched to the projection type) before getMediaProjection().
+        // The type switch is asynchronous, so park the consent result and let
+        // ForegroundService call completeSetup() once it is in projection mode.
+        sPendingResultCode = resultCode;
+        sPendingResultData = data;
+        ForegroundService.startProjection(context);
+    }
+
+    /** Called by ForegroundService after startForeground(..., MEDIA_PROJECTION). */
+    public static void completeSetup(Context context) {
+        android.util.Log.w("Zalos", "screen share completeSetup entered, parked=" + (sPendingResultData != null));
+        final Intent data = sPendingResultData;
+        sPendingResultData = null;
+        if (data == null) return;
         try {
             final MediaProjectionManager mgr =
-                    (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-            sProjection = mgr.getMediaProjection(resultCode, data);
+                    (MediaProjectionManager) context.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            sProjection = mgr.getMediaProjection(sPendingResultCode, data);
         } catch (Exception e) {
+            android.util.Log.w("Zalos", "getMediaProjection failed", e);
             PlatformBridge.screenState(false);
             return;
         }
@@ -84,7 +108,7 @@ public class ScreenShareActivity extends Activity {
                 PlatformBridge.screenState(false);
             }
         }, null);
-        final DisplayMetrics dm = getResources().getDisplayMetrics();
+        final DisplayMetrics dm = context.getResources().getDisplayMetrics();
         final int width = dm.widthPixels;
         final int height = dm.heightPixels;
         sReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3);
@@ -111,6 +135,7 @@ public class ScreenShareActivity extends Activity {
         }, null);
         sDisplay = sProjection.createVirtualDisplay("zalos-screen", width, height, dm.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, sReader.getSurface(), null, null);
+        android.util.Log.w("Zalos", "screen share capture running " + width + "x" + height);
         PlatformBridge.screenState(true);
     }
 

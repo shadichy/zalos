@@ -240,9 +240,32 @@ int main(int argc, char** argv) {
             const double at = monoSeconds();
             if (!parser.next(msg)) break;
             switch (msg.kind) {
-            case InMessage::Kind::Frame:
+            case InMessage::Kind::Frame: {
+                static int64_t s_frames = 0;
+                static int64_t s_idxSum = 0;
+                static int64_t s_maxGap = 0;
+                static int64_t s_lastIdx = -1;
+                static double s_win = monoSeconds();
+                ++s_frames;
+                if (s_lastIdx >= 0) {
+                    const int64_t d = msg.idx - s_lastIdx;
+                    s_idxSum += d;
+                    if (d > s_maxGap || -d > s_maxGap) s_maxGap = d < 0 ? -d : d;
+                }
+                s_lastIdx = msg.idx;
+                const double nowProbe = monoSeconds();
+                if (nowProbe - s_win >= 10) {
+                    logLine(fmt("audio rx: %lld frames in %.1f s, idx %lld (sum delta %lld, max gap %lld)",
+                                s_frames, nowProbe - s_win, static_cast<long long>(msg.idx),
+                                s_idxSum, s_maxGap));
+                    s_win = nowProbe;
+                    s_frames = 0;
+                    s_idxSum = 0;
+                    s_maxGap = 0;
+                }
                 playout.push(msg.idx, msg.payload.data(), msg.payload.size(), msg.src, at);
                 break;
+            }
             case InMessage::Kind::Speaker:
                 sink->silent.store(msg.on);
                 logLine(msg.on ? "speaker off" : "speaker on");
