@@ -83,16 +83,25 @@ QString UpdateController::packageKind() const {
 }
 
 bool UpdateController::inAppUpdateSupported() const {
+bool UpdateController::inAppUpdateSupported() const {
+#ifdef ZALOS_PLATFORM_ANDROID
+    return false;
+#else
     return m_packageKind == Platform::PackageKind::AppImage || m_packageKind == Platform::PackageKind::Deb
            || m_packageKind == Platform::PackageKind::Rpm;
+#endif
 }
 
 bool UpdateController::canInAppUpdate() const {
+#ifdef ZALOS_PLATFORM_ANDROID
+    return false;
+#else
     return m_updateAvailable
            && !m_updateAssetUrl.isEmpty()
            && (m_packageKind == Platform::PackageKind::AppImage
                || m_packageKind == Platform::PackageKind::Deb
                || m_packageKind == Platform::PackageKind::Rpm);
+#endif
 }
 
 void UpdateController::applyPackageKind(Platform::PackageKind kind) {
@@ -265,9 +274,13 @@ QString UpdateController::lastUpdateCheckText() const {
 }
 
 void UpdateController::startUpdateSchedule() {
+#ifdef ZALOS_PLATFORM_ANDROID
+    return; // F-Droid handles updates; no in-app updater.
+#else
     if (m_updateTimer->isActive()) return;
     m_updateTimer->start();
     QTimer::singleShot(20000, this, [this]() { maybeAutoCheckUpdates(true); });
+#endif
 }
 
 void UpdateController::maybeAutoCheckUpdates(bool atStartup) {
@@ -285,7 +298,11 @@ void UpdateController::handleUpdateFound() {
 }
 
 bool UpdateController::updateManagedByStore() {
+#ifdef ZALOS_PLATFORM_ANDROID
+    return true; // updates come from the F-Droid repository
+#else
     return qEnvironmentVariableIsSet("SNAP") || qEnvironmentVariableIsSet("FLATPAK_ID");
+#endif
 }
 
 bool UpdateController::updateFailed() const {

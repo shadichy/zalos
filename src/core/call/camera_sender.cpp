@@ -79,11 +79,15 @@ CameraSender::~CameraSender() {
 }
 
 bool CameraSender::cameraAvailable() {
-    if (!Platform::MultimediaSupport::available()) return false;
+    if (!Platform::MultimediaSupport::available()) {
+        qWarning("[zalos] camera: multimedia unavailable: %s", qPrintable(Platform::MultimediaSupport::unavailableReason()));
+        return false;
+    }
     const auto inputs = QMediaDevices::videoInputs();
     for (const auto& dev : inputs) {
         if (!Media::MediaUtils::isIrCamera(dev.description())) return true;
     }
+    qWarning("[zalos] camera: no usable camera among %d inputs", int(inputs.size()));
     return false;
 }
 
@@ -180,9 +184,12 @@ bool CameraSender::start(QString* error) {
     }
     if (device.isNull()) device = QMediaDevices::defaultVideoInput();
     if (device.isNull()) {
+        qWarning("[zalos] camera: start failed, %d video inputs", int(inputs.size()));
         if (error) *error = QStringLiteral("no_camera");
         return false;
     }
+    qWarning("[zalos] camera: using %s (%s), %d formats", qPrintable(device.description()),
+             qPrintable(QString::fromUtf8(device.id())), int(device.videoFormats().size()));
     bool wantBig = false;
     {
         QMutexLocker lock(&m_stateMutex);
@@ -280,6 +287,8 @@ bool CameraSender::start(QString* error) {
     }
     m_lastFrameMs = -1;
     m_camera->start();
+    qWarning("[zalos] camera: started (error=%s active=%d)", qPrintable(m_camera->errorString()),
+             int(m_camera->isActive()));
     return true;
 }
 
@@ -793,11 +802,29 @@ void CameraSender::encodeI420Buffer(const QByteArray& i420, QSize targetSize, in
     const int keyInterval = screenContent ? kScreenKeyIntervalMs : m_keyIntervalMs.load();
     if (m_lastKeyMs < 0 || now - m_lastKeyMs >= keyInterval) m_forceKey.store(true);
     bool key = false;
-    const QByteArray au = m_encoder.encodeI420(i420, now, m_forceKey.load(), &key);
+    const bool wanted = m_forceKey.load();
+    const QByteArray au = m_encoder.encodeI420(i420, now, wanted, &key);
     if (au.isEmpty()) return;
+    if (wanted && !key) {
+        static int s_forceFails = 0;
+        if (++s_forceFails % 10 == 1) qWarning("[zalos] cam: force-key request did not yield IDR (attempt %d)", s_forceFails);
+    }
     if (key) {
         m_forceKey.store(false);
         m_lastKeyMs = now;
+    }
+    // Diagnostics: log every KEY access unit with its NAL unit types (SPS=7,
+    // PPS=8, IDR=5) - a peer that can't decode usually lacks parameter sets.
+    if (key && qEnvironmentVariableIntValue("ZALOS_CAM_TRACE", 0) != 0) {
+        static int s_keyCount = 0;
+        if (++s_keyCount <= 6) {
+            QString nals;
+            for (int i = 0; i + 4 < au.size(); ++i) {
+                if (au[i] == 0 && au[i + 1] == 0 && au[i + 2] == 1)
+                    nals += QStringLiteral("%1,").arg(au[i + 3] & 0x1f);
+            }
+            qWarning("[zalos] cam key au: size=%d nals=%s", au.size(), qPrintable(nals));
+        }
     }
     emit frameEncoded(key, au, targetSize.width(), targetSize.height());
 }

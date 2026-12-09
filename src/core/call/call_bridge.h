@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLibrary>
 #include <QList>
 #include <QMap>
 #include <QObject>
@@ -156,7 +157,13 @@ public:
     Q_INVOKABLE void refreshDevicesAsync();
     Q_INVOKABLE void selectAudioDevice(const QString& kind, const QString& id);
     Q_INVOKABLE void selectCameraDevice(const QString& id);
-    Q_INVOKABLE void setMicVolume(int pct);
+    #ifdef ZALOS_PLATFORM_ANDROID
+    // Earpiece/speaker routing replaces the desktop device pickers on mobile.
+    Q_PROPERTY(bool speakerphoneOn READ speakerphoneOn WRITE setSpeakerphoneOn NOTIFY devicesChanged)
+    Q_INVOKABLE void setSpeakerphoneOn(bool on);
+    Q_INVOKABLE bool speakerphoneOn() const;
+#endif
+Q_INVOKABLE void setMicVolume(int pct);
     Q_INVOKABLE void setMicAutoGain(bool on);
 
     Q_INVOKABLE void setPeerVideoSink(QVideoSink* sink);
@@ -323,6 +330,12 @@ private:
     QTimer* m_micVolumeTimer{nullptr};
     int m_micVolumeRequested{-1};
     QList<QProcess*> m_retiringEngines;
+#ifdef ZALOS_PLATFORM_ANDROID
+    QThread* m_engineThread{nullptr};
+    QLibrary* m_engineLib{nullptr};
+    void (*m_engineQuitFn)(){nullptr};
+#endif
+    void handleEngineExit();
     std::function<void()> m_queuedStart;
     bool m_peerVideoActive{false};
     qint64 m_lastKeyRequestMs{0};

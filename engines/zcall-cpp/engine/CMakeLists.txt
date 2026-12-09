@@ -61,7 +61,15 @@ target_precompile_headers(zcall_core PRIVATE
 )
 set_target_properties(zcall_core PROPERTIES AUTOMOC ON)
 
-add_executable(zalos-call src/main.cpp)
+if(ANDROID)
+    # Android: embedded into the host process as a shared library; a standalone
+    # exec'd Qt-for-Android binary cannot initialize (QtCore's JNI integration
+    # needs a JVM).
+    add_library(zalos-call SHARED src/main.cpp)
+    target_compile_definitions(zalos-call PRIVATE ZALOS_PLATFORM_ANDROID ZCALL_INPROCESS)
+else()
+    add_executable(zalos-call src/main.cpp)
+endif()
 target_link_libraries(zalos-call PRIVATE zcall_core)
 set_target_properties(zalos-call PROPERTIES AUTOMOC ON)
 install(TARGETS zalos-call RUNTIME DESTINATION "${ZCALL_LIBEXEC_DIR}")

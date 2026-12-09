@@ -1087,6 +1087,20 @@ Item {
                 onClicked: ZaloClient.calls.setCamera(!ZaloClient.calls.cameraOn)
             }
             PillButton {
+                // Mobile: flip between front and back camera.
+                visible: root.isMobile && !!(ZaloClient.calls && ZaloClient.calls.isVideo) && ZaloClient.calls.cameraOn
+                icon: "flip_camera"
+                tip: I18n.t("Đổi camera", "Switch camera")
+                onClicked: {
+                    const cams = ZaloClient.calls.cameraDevices();
+                    if (!cams || cams.length < 2) return;
+                    const current = ZaloClient.calls.selectedCameraId;
+                    let idx = cams.findIndex(c => c.id === current);
+                    idx = (idx + 1) % cams.length;
+                    ZaloClient.calls.selectCameraDevice(cams[idx].id);
+                }
+            }
+            PillButton {
                 visible: !!(ZaloClient.calls && ZaloClient.calls.isVideo && ZaloClient.calls.videoSupported) && root.phase === "connected"
                 enabled: !!(ZaloClient.calls && (ZaloClient.calls.screenShareAvailable || ZaloClient.calls.screenShareOn || ZaloClient.calls.screenSharePending))
                 icon: (root.screenShareOn || root.screenSharePending) ? "stop_screen_share" : "screen_share"
@@ -1095,8 +1109,22 @@ Item {
                 onClicked: ZaloClient.calls.requestScreenShare()
             }
             PillButton {
+                id: speakerToggle
+                objectName: "callSpeakerBtn"
+                // Mobile: earpiece/speaker routing replaces the desktop device
+                // pickers (Android audio routing is app-wide via AudioManager).
+                visible: mainWindow.isMobile
+                         && (root.phase === "connected" || root.phase === "connecting"
+                             || root.phase === "outgoing" || root.phase === "ringing")
+                on: ZaloClient.calls && ZaloClient.calls.speakerphoneOn
+                icon: "volume_up"
+                tip: I18n.t("Loa ngoài", "Speakerphone")
+                onClicked: ZaloClient.calls.setSpeakerphoneOn(!ZaloClient.calls.speakerphoneOn)
+            }
+            PillButton {
                 objectName: "callSettingsBtn"
-                visible: root.phase === "connected" || root.phase === "connecting" || root.phase === "outgoing"
+                visible: !mainWindow.isMobile
+                         && (root.phase === "connected" || root.phase === "connecting" || root.phase === "outgoing")
                 icon: "settings"
                 on: root.deviceMenuOpen
                 tip: I18n.t("Thiết bị & âm lượng", "Devices & volume")

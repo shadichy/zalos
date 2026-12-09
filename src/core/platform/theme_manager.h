@@ -13,7 +13,9 @@ class QJSEngine;
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#ifndef ZALOS_PLATFORM_ANDROID
 #include <QDBusVariant>
+#endif
 #include <QFileSystemWatcher>
 #include <QTimer>
 
@@ -328,7 +330,9 @@ public slots:
     void detectGnomeOrPortalTheme();
     void detectSystemAccentColor();
     void onPortalSettingChanged(const QString& ns, const QString& key);
+#ifndef ZALOS_PLATFORM_ANDROID
     void onPortalSettingChanged(const QString& ns, const QString& key, const QDBusVariant& value);
+#endif
 
 private:
     void initSystemThemeDetection();

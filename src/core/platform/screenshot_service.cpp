@@ -4,11 +4,21 @@
 #include "platform/storage_manager.h"
 
 #include <QClipboard>
+#ifndef ZALOS_PLATFORM_ANDROID
 #include <QDBusConnection>
+#endif
+#ifndef ZALOS_PLATFORM_ANDROID
 #include <QDBusMessage>
+#endif
+#ifndef ZALOS_PLATFORM_ANDROID
 #include <QDBusObjectPath>
+#endif
+#ifndef ZALOS_PLATFORM_ANDROID
 #include <QDBusPendingCallWatcher>
+#endif
+#ifndef ZALOS_PLATFORM_ANDROID
 #include <QDBusPendingReply>
+#endif
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -327,6 +337,7 @@ void ScreenshotService::executeRegionCapture() {
     captureViaPortal();
 }
 
+#ifndef ZALOS_PLATFORM_ANDROID
 void ScreenshotService::captureViaPortal() {
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected()) {
@@ -383,8 +394,13 @@ void ScreenshotService::captureViaPortal() {
         }
     });
 }
+#else
+void ScreenshotService::captureViaPortal() {
+    finishCaptureFailed(L(QStringLiteral("Chụp màn hình không khả dụng trên nền tảng này"), QStringLiteral("Screen capture is not available on this platform")));
+}
+#endif
 
-void ScreenshotService::onPortalResponse(uint response, const QVariantMap& results) {
+#ifndef ZALOS_PLATFORM_ANDROID
     disconnectPortal();
     if (!m_busy) return;
     if (response == 1) {
@@ -411,6 +427,9 @@ void ScreenshotService::onPortalResponse(uint response, const QVariantMap& resul
     }
     finishCaptureWithImage(img, QStringLiteral("region"));
 }
+#else
+void ScreenshotService::onPortalResponse(uint, const QVariantMap&) {}
+#endif
 
 bool ScreenshotService::tryScreenGrabFallback(const QString& noticeText) {
     if (!QGuiApplication::platformName().contains(QLatin1String("xcb"))) return false;
@@ -454,6 +473,31 @@ void ScreenshotService::finishCaptureFailed(const QString& noticeText) {
     if (!noticeText.isEmpty()) emit noticeRequested(noticeText);
 }
 
+void ScreenshotService::cancelCapture() {
+    ++m_captureToken;
+    m_countdownTimer.stop();
+    disconnectPortal();
+    if (m_activeProcess) {
+        m_activeProcess->kill();
+        m_activeProcess->deleteLater();
+        m_activeProcess.clear();
+    }
+    if (!m_pendingTempFile.isEmpty()) {
+        QFile::remove(m_pendingTempFile);
+        m_pendingTempFile.clear();
+    }
+    const bool shouldRestore = m_windowHiddenForCapture;
+    const bool wasBusy = m_busy || m_countdownSeconds > 0;
+    m_busy = false;
+    m_countdownSeconds = 0;
+    m_pendingTarget = PendingTarget::None;
+    m_pendingHideWindow = false;
+    m_windowHiddenForCapture = false;
+    if (wasBusy) emit stateChanged();
+    if (shouldRestore) emit restoreWindowRequested();
+}
+
+#ifndef ZALOS_PLATFORM_ANDROID
 void ScreenshotService::disconnectPortal() {
     if (m_portalRequestPath.isEmpty()) return;
     QDBusConnection::sessionBus().disconnect(QStringLiteral("org.freedesktop.portal.Desktop"), m_portalRequestPath,
@@ -461,6 +505,9 @@ void ScreenshotService::disconnectPortal() {
                                              this, SLOT(onPortalResponse(uint,QVariantMap)));
     m_portalRequestPath.clear();
 }
+#else
+void ScreenshotService::disconnectPortal() { m_portalRequestPath.clear(); }
+#endif
 
 QRectF ScreenshotService::mapFromRenderedToContent(qreal nx, qreal ny, qreal nw, qreal nh) const {
     const qreal cw = m_contentNormRect.width() > 0.0 ? m_contentNormRect.width() : 1.0;

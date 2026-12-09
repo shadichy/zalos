@@ -1,4 +1,8 @@
 #include "sound_engine.h"
+
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_bridge.h"
+#endif
 #include "fs/file_utils.h"
 #include "multimedia_support.h"
 
@@ -166,6 +170,19 @@ QString SoundEngine::renderToFile(const QString& key) {
 }
 
 QVariantList SoundEngine::systemSounds() {
+#ifdef ZALOS_PLATFORM_ANDROID
+    {
+        QVariantList out;
+        for (const bool ringtone : {false, true}) {
+            const QString theme = ringtone ? QStringLiteral("Ringtone") : QStringLiteral("Notification");
+            for (const auto& sound : Android::listSystemSounds(ringtone)) {
+                out.append(QVariantMap{{"key", "system:" + sound.uri},
+                                       {"label", QStringLiteral("%1 · %2").arg(theme, sound.title)}});
+            }
+        }
+        return out;
+    }
+#endif
     static const QStringList extensions = {"*.oga", "*.ogg", "*.wav", "*.flac", "*.mp3"};
     QVariantList out;
     QSet<QString> seen;
@@ -204,7 +221,14 @@ QVariantList SoundEngine::systemSounds() {
 
 bool SoundEngine::isValidKey(const QString& kind, const QString& key) {
     if (key == QLatin1String("none") && kind == QLatin1String("ringback")) return true;
-    if (isSystemKey(key)) return QFile::exists(key.mid(7));
+    if (isSystemKey(key)) {
+#ifdef ZALOS_PLATFORM_ANDROID
+        // Android system sounds are content:// URIs probed via the JNI bridge.
+        return key.mid(7).startsWith(QLatin1String("content:"));
+#else
+        return QFile::exists(key.mid(7));
+#endif
+    }
     return (kind == QLatin1String("ringtone") || kind == QLatin1String("ringback"))
                ? ringtoneKeys().contains(key)
                : notificationKeys().contains(key);
@@ -284,7 +308,11 @@ void SoundEngine::playWithMediaPlayer(const QString& file, bool loop) {
     }
     ensurePlayer();
     m_player->stop();
-    m_player->setSource(QUrl::fromLocalFile(file));
+    // content:// URIs (Android system sounds) pass through unchanged.
+    const QUrl url = file.startsWith(QLatin1String("content:"))
+                         ? QUrl(file)
+                         : QUrl::fromLocalFile(file);
+    m_player->setSource(url);
     m_player->setLoops(loop ? QMediaPlayer::Infinite : 1);
     m_player->play();
 }
@@ -315,6 +343,15 @@ void SoundEngine::play(const QString& kind, const QString& key, bool loop) {
         stop();
         return;
     }
+#ifdef ZALOS_PLATFORM_ANDROID
+    if (isSystemKey(key) && key.mid(7).startsWith(QLatin1String("content:"))) {
+        if (m_effect) m_effect->stop();
+        if (m_player) m_player->stop();
+        Android::playSystemSound(key.mid(7));
+        emit playingChanged(true);
+        return;
+    }
+#endif
     if (isSystemKey(key) && QFile::exists(key.mid(7))) {
         if (m_effect) m_effect->stop();
         if (m_player) m_player->stop();
@@ -352,6 +389,9 @@ void SoundEngine::play(const QString& kind, const QString& key, bool loop) {
 
 void SoundEngine::stop() {
     m_externalRestart = false;
+#ifdef ZALOS_PLATFORM_ANDROID
+    Android::stopSystemSound();
+#endif
     if (m_effect) m_effect->stop();
     if (m_player) m_player->stop();
     if (m_process && m_process->state() != QProcess::NotRunning) {

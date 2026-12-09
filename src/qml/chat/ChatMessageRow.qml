@@ -8,6 +8,7 @@ Item {
     required property real listWidth
     required property string searchFocusId
     required property string flashMsgId
+    required property bool touchMode
 
     signal focusComposerRequested()
     signal openMessageMenuRequested(Item item, var msg, real mx, real my)
@@ -170,6 +171,16 @@ Item {
     }
 
     HoverHandler { id: rowHover }
+
+    // Mobile: tapping anywhere on the row (except interactive children like
+    // photos/links, which consume their own taps) toggles the hover-style
+    // action bar (reply / forward / more).
+    property bool touchActionsOpen: false
+    signal toggleTouchActions(string msgId)
+    TapHandler {
+        enabled: msgRow.touchMode && !msgRow.selectionMode && msgRow.hasMenu && !msgRow.isLocal
+        onTapped: msgRow.toggleTouchActions(msgRow.msgId)
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -916,6 +927,8 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         acceptedButtons: Qt.RightButton
+
+                        enabled: !msgRow.touchMode
                         onClicked: function(mouse) {
                             if (!msgRow.isRecalled) msgRow.openMessageMenuRequested(bubbleRect, msgRow.menuInfo(), mouse.x, mouse.y);
                         }
@@ -1609,7 +1622,7 @@ Item {
     }
 
     Loader {
-        active: rowHover.hovered && msgRow.hasMenu && (!msgRow.isLocal || msgRow.isCall)
+        active: (rowHover.hovered || msgRow.touchActionsOpen) && msgRow.hasMenu && (!msgRow.isLocal || msgRow.isCall)
         visible: active
         y: bubbleRow.y + (senderNameText.visible ? (senderNameText.height + 4) : 0) + 2
         x: Math.max(8, Math.min(msgRow.width - width - 8,

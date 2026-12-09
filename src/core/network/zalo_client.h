@@ -431,6 +431,9 @@ public:
     Q_INVOKABLE void trimMemoryForBackground();
     Q_INVOKABLE void requestMemoryTrim();
     void setWindowVisible(bool visible);
+#ifdef ZALOS_PLATFORM_ANDROID
+    bool windowEffectivelyVisible() const;
+#endif
     bool profileLoading() const;
 
 
@@ -517,6 +520,7 @@ public:
     Q_INVOKABLE void setHideStrangers(bool val);
     bool splitPriorityInbox() const { return m_serverSettings.value(QStringLiteral("archivedChatStatus"), 1) != 0; }
     void setSplitPriorityInbox(bool enabled);
+    Q_INVOKABLE void quitApp();
     QVariantMap replyTarget() const { return m_replyTarget; }
     QVariantList scheduledMessages() const;
     bool historyExhausted() const { return m_historyExhausted.contains(m_currentConvId); }

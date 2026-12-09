@@ -406,6 +406,7 @@ Rectangle {
                             }
                             TapHandler {
                                 acceptedButtons: Qt.RightButton
+                                enabled: !mainWindow.isMobile
                                 onTapped: function(point) { searchInputEditMenu.openAt(point.position); }
                             }
                             objectName: "sidebarSearchInput"
@@ -1194,6 +1195,7 @@ Rectangle {
                 }
                 TapHandler {
                     acceptedButtons: Qt.RightButton
+                    enabled: !mainWindow.isMobile
                     onTapped: function(point) {
                         const pos = hiddenRow.mapToItem(root, point.position.x, point.position.y);
                         root.openConvMenuFor(hiddenRow.convId, true, pos);
@@ -1356,6 +1358,7 @@ Rectangle {
                 }
                 TapHandler {
                     acceptedButtons: Qt.RightButton
+                    enabled: !mainWindow.isMobile
                     onTapped: function(point) {
                         const pos = personRow.mapToItem(root, point.position.x, point.position.y);
                         root.openConvMenuFor(personRow.convId, false, pos);
@@ -1399,6 +1402,7 @@ Rectangle {
                 TapHandler { onTapped: ZaloClient.openMessageFromSearch(hitRow.convId, hitRow.msgId) }
                 TapHandler {
                     acceptedButtons: Qt.RightButton
+                    enabled: !mainWindow.isMobile
                     onTapped: function(point) {
                         const pos = hitRow.mapToItem(root, point.position.x, point.position.y);
                         root.openHitMenu(hitRow.msgId, hitRow.convId, hitRow.text, pos);

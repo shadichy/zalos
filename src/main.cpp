@@ -47,6 +47,10 @@
 #include "core/platform/dependency_report.h"
 #include "core/platform/single_instance.h"
 #include "core/network/deep_link.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "core/platform/android/android_bridge.h"
+#include "core/platform/android/android_platform.h"
+#endif
 
 Q_IMPORT_QML_PLUGIN(ZalosPlugin)
 
@@ -626,6 +630,19 @@ int main(int argc, char* argv[]) {
         QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
     }
 
+#ifdef ZALOS_PLATFORM_ANDROID
+    // Registers the Java->C++ callbacks (file picks, notification actions)
+    // before any engine singleton can trigger them.
+    qputenv("ZALOS_CAM_TRACE", "1");
+    Zalos::Core::Platform::Android::initBridge();
+    // Ask once up front (standard mobile pattern): mic+camera for calls,
+    // notifications for messages. Delayed so the activity is fully resumed —
+    // requestPermissions from a not-yet-resumed activity is a silent no-op.
+    QTimer::singleShot(3000, []() {
+        Zalos::Core::Platform::Android::requestMicPermission();
+        Zalos::Core::Platform::Android::requestNotificationPermission();
+    });
+#endif
     Zalos::Core::Network::GuardedNetworkAccessManagerFactory guardedNetworkFactory;
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&guardedNetworkFactory);
@@ -677,7 +694,68 @@ int main(int argc, char* argv[]) {
     }, Qt::QueuedConnection);
 
     engine.loadFromModule("Zalos", "Main");
+#ifdef ZALOS_PLATFORM_ANDROID
+    for (QObject* obj : engine.rootObjects()) {
+        if (auto* w = qobject_cast<QQuickWindow*>(obj)) {
+            const QScreen* s = w->screen();
+            qWarning("[zalos] geometry: win=%d,%d+%dx%d screen=%d,%d+%dx%d avail=%dx%d dpr=%.2f",
+                     w->geometry().x(), w->geometry().y(), w->width(), w->height(),
+                     s ? s->geometry().x() : -9999, s ? s->geometry().y() : -9999,
+                     s ? s->size().width() : -9999, s ? s->size().height() : -9999,
+                     s ? s->availableSize().width() : -9999, s ? s->availableSize().height() : -9999,
+                     s ? s->devicePixelRatio() : -1.0);
+        }
+    }
+#endif
     for (const QString& url : std::as_const(launchUrls)) zaloClient->openDeepLink(url);
+
+#ifdef ZALOS_PLATFORM_ANDROID
+    // Android back button/gesture: items may consume Key_Back before the window
+    // ever gets a close event, so intercept at application level and route to
+    // the QML back handler. Returning false lets the app exit normally.
+    class BackInterceptor : public QObject {
+    public:
+        BackInterceptor(QWindow* window, QObject* root, QObject* parent)
+            : QObject(parent), m_window(window), m_root(root) {}
+        bool eventFilter(QObject* obj, QEvent* ev) override {
+            if (ev->type() != QEvent::KeyPress && ev->type() != QEvent::KeyRelease) return false;
+            // Key events are delivered to the focus object (e.g. the composer's
+            // TextInput), not the window; resolve the owning window either way.
+            QWindow* target = qobject_cast<QWindow*>(obj);
+            if (!target) {
+                if (const auto* item = qobject_cast<QQuickItem*>(obj)) target = item->window();
+            }
+            if (!target || target != m_window) return QObject::eventFilter(obj, ev);
+            const auto* ke = static_cast<QKeyEvent*>(ev);
+            // Only Key_Back is the Android back key. Escape arrives on touch
+            // cancellation (IME opening, edge gestures) and must be ignored.
+            const bool backKey = ke->key() == Qt::Key_Back;
+            if (!backKey) return false;
+            if (ev->type() == QEvent::KeyRelease || ke->isAutoRepeat()) return true; // never leak the release
+            // Android 16 predictive back and the legacy path can both dispatch
+            // the same press within a millisecond; treat that as one press.
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+            if (now - m_lastHandled < 250) return true;
+            m_lastHandled = now;
+            bool consumed = false;
+            QMetaObject::invokeMethod(m_root, "mobileGoBack", Q_RETURN_ARG(bool, consumed));
+            if (!consumed) {
+                // Nothing left to pop: an unhandled back neither closes the
+                // window nor finishes the Qt activity on Android.
+                Zalos::Core::Platform::Android::finishActivity();
+            }
+            return true;
+        }
+    private:
+        QWindow* m_window;
+        QObject* m_root;
+        qint64 m_lastHandled{0};
+    };
+    for (QObject* obj : engine.rootObjects()) {
+        if (auto* window = qobject_cast<QQuickWindow*>(obj))
+            app.installEventFilter(new BackInterceptor(window, obj, &app));
+    }
+#endif
 
     QObject::connect(&app, &QCoreApplication::aboutToQuit, zaloClient, [zaloClient, trayController]() {
         Zalos::Core::Platform::RenderGuard::markFirstFrame();

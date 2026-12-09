@@ -151,7 +151,9 @@ Rectangle {
         return true;
     }
 
-    Keys.onEscapePressed: (event) => { event.accepted = root.compactBack(); }
+    // Android synthesizes Escape when a touch is cancelled (keyboard opening,
+    // edge gestures); never treat that as "back" there.
+    Keys.onEscapePressed: (event) => { event.accepted = !mainWindow.isMobile && root.compactBack(); }
 
     property string reactionMsgId: ""
     readonly property list<var> emptyItems: []
@@ -410,6 +412,12 @@ Rectangle {
     }
 
     property string flashMsgId: ""
+    // Mobile: msgId whose touch action bar (reply/forward/more) is open.
+    property string touchActionsMsgId: ""
+    Connections {
+        target: ZaloClient
+        function onCurrentConversationIdChanged(): void { root.touchActionsMsgId = ""; }
+    }
     function jumpToMessage(msgId: string, cliMsgId: string): bool {
         ZaloClient.revealMessage(msgId);
         let row = ZaloClient.messageModel.rowOfMessage(msgId);
@@ -1509,7 +1517,10 @@ Rectangle {
                     viewportHeight: messageList.height
                     selectionMode: root.selectionMode
                     selected: root.selectionMode && root.isSelectedId(msgId)
+                    touchMode: mainWindow.isMobile
+                    touchActionsOpen: root.touchActionsMsgId === msgId
                     onSelectionToggled: (id) => root.toggleSelected(id)
+                    onToggleTouchActions: (mid) => root.touchActionsMsgId = (root.touchActionsMsgId === mid ? "" : mid)
                     searchFocusId: root.searchFocusId.length > 0 ? root.searchFocusId : root.foundMsgId
                     flashMsgId: root.flashMsgId
                     onFocusComposerRequested: msgInput.forceActiveFocus()
@@ -2339,6 +2350,9 @@ Rectangle {
                                     onClearFormattingRequested: root.clearFormatting()
                                 }
                                 TapHandler {
+                                    // Desktop right-click edit menu; Android shows
+                                    // the native text-selection toolbar instead.
+                                    enabled: !mainWindow.isMobile
                                     acceptedButtons: Qt.RightButton
                                     onTapped: (point) => msgInputEditMenu.openAt(point.position)
                                 }
@@ -2674,6 +2688,10 @@ Rectangle {
     Connections {
         target: ZaloClient
         function onUserInputReceived(): void {
+            // Desktop: close the hover-opened picker once the user types in the
+            // composer. On mobile the picker is explicitly opened and typing in
+            // its own search bar must not dismiss it.
+            if (mainWindow.isMobile) return;
             if (root.emojiPickerOpen && root.composerCompact && !root.emojiSearchFocused()
                     && !(emojiPickerLoader.item && emojiPickerHover.hovered)) root.closeEmojiPicker();
         }
@@ -2686,7 +2704,11 @@ Rectangle {
         width: Math.min(Theme.dp(380), root.chatColumnWidth - 32)
         height: Math.min(root.height - 32, Theme.dp(420))
         padding: 0
-        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        // Android synthesizes Escape when the IME opens (focusing the search
+        // bar); CloseOnEscape would instantly close the picker, so drop it on
+        // mobile — outside presses still dismiss it.
+        closePolicy: mainWindow.isMobile ? T.Popup.CloseOnPressOutside
+                                         : (T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside)
         onClosed: root.emojiPickerOpen = false
         background: Item {}
         contentItem: Loader {
@@ -2696,7 +2718,9 @@ Rectangle {
             source: active ? Qt.resolvedUrl("EmojiPickerPopup.qml") : ""
             HoverHandler {
                 id: emojiPickerHover
-                onHoveredChanged: if (!hovered) emojiLeaveTimer.restart()
+                // Touch taps flip hover on/off in one gesture; the hover-driven
+                // auto-close must not run on mobile.
+                onHoveredChanged: if (!mainWindow.isMobile && !hovered) emojiLeaveTimer.restart()
             }
             onLoaded: {
                 (item as EmojiPickerPopup).tab = root.emojiPickerTab;
@@ -3730,6 +3754,9 @@ Rectangle {
         objectName: "compactBackArea"
         anchors.fill: parent
         z: 100
+        // Desktop-only affordance (mouse back button). On Android this handler
+        // fires for plain touch taps, instantly dismissing the conversation.
+        enabled: !mainWindow.isMobile
 
         TapHandler {
             acceptedButtons: Qt.BackButton

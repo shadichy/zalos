@@ -7,8 +7,12 @@ import Zalos
 T.ApplicationWindow {
     id: mainWindow
     visible: !ZaloClient.launchHidden
-    width: 1040
-    height: 680
+    // Android: the platform sizes the surface; hard desktop defaults would
+    // create a surface larger than the display and offset every touch.
+    readonly property bool isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    width: isMobile ? Screen.width : 1040
+    height: isMobile ? Screen.height : 680
+    visibility: isMobile ? Window.Maximized : Window.AutomaticVisibility
     minimumWidth: Theme.dp(360)
     minimumHeight: Theme.dp(420)
     title: "Zalos"
@@ -122,14 +126,21 @@ T.ApplicationWindow {
         UiWindow.window = mainWindow
         ZaloClient.screenshot.registerWindow(mainWindow)
         I18n.setLanguage(ZaloClient.appLanguage)
-        var geom = ZaloClient.windowGeometry()
-        if (geom.width && geom.width >= minimumWidth) mainWindow.width = geom.width
-        if (geom.height && geom.height >= minimumHeight) mainWindow.height = geom.height
-        if (geom.hasPosition) {
-            mainWindow.x = geom.x
-            mainWindow.y = geom.y
+        // Mobile: the platform owns window geometry; restoring a desktop-saved
+        // frame offsets the window and desynchronizes touch mapping.
+        if (!isMobile) {
+            var geom = ZaloClient.windowGeometry()
+            if (geom.width && geom.width >= minimumWidth) mainWindow.width = geom.width
+            if (geom.height && geom.height >= minimumHeight) mainWindow.height = geom.height
+            if (geom.hasPosition) {
+                mainWindow.x = geom.x
+                mainWindow.y = geom.y
+            }
+            if (geom.maximized) mainWindow.visibility = Window.Maximized
+        } else {
+            mainWindow.x = 0
+            mainWindow.y = 0
         }
-        if (geom.maximized) mainWindow.visibility = Window.Maximized
         ZaloClient.notifyWindowVisibility(mainWindow.visible && mainWindow.visibility !== Window.Hidden)
         mainWindow.ensureLoginWindowHeight()
     }
@@ -154,9 +165,9 @@ T.ApplicationWindow {
     }
 
     onXChanged: geomSaveTimer.restart()
-    onYChanged: geomSaveTimer.restart()
-    onWidthChanged: geomSaveTimer.restart()
-    onHeightChanged: geomSaveTimer.restart()
+    onYChanged: if (!isMobile) geomSaveTimer.restart()
+    onWidthChanged: if (!isMobile) geomSaveTimer.restart()
+    onHeightChanged: if (!isMobile) geomSaveTimer.restart()
     onVisibilityChanged: {
         recordGeometry()
         const shown = mainWindow.visibility
@@ -252,8 +263,44 @@ T.ApplicationWindow {
         }
     }
 
+    // Android back button/gesture. Returns true when the press was consumed
+    // (navigation happened) and false when nothing is left to pop and the app
+    // should exit.
+    function mobileGoBack(): bool {
+        if (ImageViewerState.open) {
+            ImageViewerState.close();
+            return true;
+        }
+        if (mainWindow.anyModalOpen) {
+            mainWindow.closeTopModal();
+            return true;
+        }
+        if (mainWindow.isChatFocused) {
+            ZaloClient.openWelcomeScreen();
+            return true;
+        }
+        if (ZaloClient.currentNavigationTab !== "messages") {
+            ZaloClient.setCurrentNavigationTab("messages");
+            return true;
+        }
+        return false; // nothing left to pop: let the app exit
+    }
+
     onClosing: (close) => {
         if (mainWindow.forceQuit) return;
+        if (isMobile) {
+            // On Android an accepted window close does not finish the activity;
+            // quit explicitly once navigation is exhausted.
+            if (!mainWindow.mobileGoBack()) {
+                // finish() must run before the accepted close tears the QML
+                // engine down — a queued call would never execute.
+                ZaloClient.quitApp();
+                close.accepted = true;
+            } else {
+                close.accepted = false;
+            }
+            return;
+        }
         mainWindow.recordGeometry();
         if (mainWindow.inActiveCall) {
             close.accepted = false;

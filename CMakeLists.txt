@@ -47,19 +47,18 @@ if(NOT "$ENV{ZALOS_EMULATED}" STREQUAL "1"
     endif()
 endif()
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS
-    Core
-    Gui
-    Qml
-    Quick
-    QuickTemplates2
-    Network
-    DBus
-    Svg
-    Sql
-    WebSockets
-    Multimedia
-)
+if(ANDROID)
+    add_compile_definitions(ZALOS_PLATFORM_ANDROID)
+endif()
+
+set(ZALOS_QT_COMPONENTS Core Gui Qml Quick QuickTemplates2 Network Svg Sql WebSockets Multimedia)
+if(ANDROID)
+    # QFileDialog (native SAF picker) lives in Widgets
+    list(APPEND ZALOS_QT_COMPONENTS Widgets)
+else()
+    list(APPEND ZALOS_QT_COMPONENTS DBus)
+endif()
+find_package(Qt6 6.8 REQUIRED COMPONENTS ${ZALOS_QT_COMPONENTS})
 qt_standard_project_setup()
 
 find_package(OpenSSL REQUIRED)
@@ -69,11 +68,37 @@ pkg_check_modules(LZMA REQUIRED liblzma)
 pkg_check_modules(ZSTD REQUIRED IMPORTED_TARGET libzstd)
 
 include(CheckIncludeFileCXX)
+if(ANDROID)
+    set(ZALOS_ANDROID_PREFIX "/opt/zalos-android-sysroot" CACHE PATH "Prefix of the prebuilt Android dependency sysroot")
+    set(CMAKE_REQUIRED_INCLUDES "${ZALOS_ANDROID_PREFIX}/include")
+    include_directories(SYSTEM "${ZALOS_ANDROID_PREFIX}/include")
+    link_directories("${ZALOS_ANDROID_PREFIX}/lib")
+endif()
 check_include_file_cxx(wels/codec_api.h ZALOS_HAVE_OPENH264)
 if(ZALOS_HAVE_OPENH264)
     add_compile_definitions(ZALOS_HAVE_OPENH264)
 else()
     message(WARNING "OpenH264 headers (wels/codec_api.h) not found: call video will be unavailable")
+endif()
+
+
+if(ANDROID)
+    set(ZALOS_TRAY_SRC src/core/platform/android/system_tray_android.cpp)
+    set(ZALOS_MEDIA_CONTROLS_SRC src/core/platform/android/media_controls_android.cpp)
+    set(ZALOS_NOTIFICATIONS_SRC src/core/platform/android/desktop_notifications_android.cpp)
+    set(ZALOS_FILE_PICKER_SRC src/core/platform/android/file_picker_android.cpp)
+    set(ZALOS_PORTALS_SRC src/core/platform/android/portals_android.cpp
+                          src/core/platform/android/android_platform.cpp
+                          src/core/platform/android/android_bridge.cpp)
+    set(ZALOS_SCREENSHOT_SRC src/core/platform/screenshot_service.h src/core/platform/screenshot_service.cpp)
+else()
+    set(ZALOS_TRAY_SRC src/core/platform/system_tray.cpp)
+    set(ZALOS_MEDIA_CONTROLS_SRC src/core/platform/media_controls.cpp)
+    set(ZALOS_NOTIFICATIONS_SRC src/core/platform/desktop_notifications.cpp)
+    set(ZALOS_FILE_PICKER_SRC src/core/platform/file_picker.cpp)
+    set(ZALOS_PORTALS_SRC src/core/call/portal_screen_cast.cpp
+                                                                      src/core/platform/browser_session_reader.cpp)
+    set(ZALOS_SCREENSHOT_SRC src/core/platform/screenshot_service.h src/core/platform/screenshot_service.cpp)
 endif()
 
 include(GNUInstallDirs)
@@ -94,7 +119,7 @@ set(ZALOS_COMMON_SOURCES
     src/core/call/peer_video.h
     src/core/call/peer_video.cpp
     src/core/call/portal_screen_cast.h
-    src/core/call/portal_screen_cast.cpp
+    ${ZALOS_PORTALS_SRC}
     src/core/platform/single_instance.h
     src/core/platform/single_instance.cpp
     src/core/network/message_scheduler.h
@@ -120,11 +145,9 @@ set(ZALOS_COMMON_SOURCES
     src/core/platform/app_lock.h
     src/core/platform/app_lock.cpp
     src/core/platform/background_portal.h
-    src/core/platform/background_portal.cpp
     src/core/platform/print_portal.h
-    src/core/platform/print_portal.cpp
     src/core/platform/media_controls.h
-    src/core/platform/media_controls.cpp
+    ${ZALOS_MEDIA_CONTROLS_SRC}
     src/core/platform/storage_manager.h
     src/core/platform/storage_manager.cpp
     src/core/platform/app_settings.h
@@ -191,9 +214,8 @@ set(ZALOS_COMMON_SOURCES
     src/core/views/chat_composer_views.h
     src/core/views/chat_composer_views.cpp
     src/core/platform/browser_session_reader.h
-    src/core/platform/browser_session_reader.cpp
     src/core/platform/system_tray.h
-    src/core/platform/system_tray.cpp
+    ${ZALOS_TRAY_SRC}
     src/core/platform/sound_engine.h
     src/core/platform/sound_engine.cpp
     src/core/platform/render_profile.cpp
@@ -208,6 +230,9 @@ set(ZALOS_COMMON_SOURCES
 )
 
 add_library(zalos_core_common STATIC ${ZALOS_COMMON_SOURCES})
+if(ANDROID)
+    set_target_properties(zalos_core_common PROPERTIES AUTOUIC OFF)
+endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(zalos_core_common PRIVATE $<$<CONFIG:Release>:-Os>)
 endif()
@@ -220,6 +245,9 @@ target_include_directories(zalos_core_common PUBLIC
 target_compile_definitions(zalos_core_common PRIVATE ZALOS_APP_VERSION="${PROJECT_VERSION}")
 target_precompile_headers(zalos_core_common PRIVATE src/core/pch.h)
 qt_extract_metatypes(zalos_core_common)
+if(NOT ANDROID)
+    list(APPEND ZALOS_LINK_DBUS Qt6::DBus)
+endif()
 target_link_libraries(zalos_core_common PUBLIC
     Qt6::Core
     Qt6::Gui
@@ -227,7 +255,6 @@ target_link_libraries(zalos_core_common PUBLIC
     Qt6::Quick
     Qt6::QuickTemplates2
     Qt6::Network
-    Qt6::DBus
     Qt6::Svg
     Qt6::Sql
     Qt6::WebSockets
@@ -237,6 +264,7 @@ target_link_libraries(zalos_core_common PUBLIC
     ${LZMA_LIBRARIES}
     PkgConfig::ZSTD
     ${CMAKE_DL_LIBS}
+    ${ZALOS_LINK_DBUS}
 )
 
 set(ZALOS_APP_SOURCES
@@ -245,7 +273,7 @@ set(ZALOS_APP_SOURCES
     src/core/call/call_views.h
     src/core/call/call_views.cpp
     src/core/platform/desktop_notifications.h
-    src/core/platform/desktop_notifications.cpp
+    ${ZALOS_NOTIFICATIONS_SRC}
     src/core/media/software_video_item.h
     src/core/media/software_video_item.cpp
     src/core/network/service_hooks.h
@@ -257,8 +285,7 @@ set(ZALOS_APP_SOURCES
     src/core/network/business_tools.cpp
     src/core/platform/ui_state.h
     src/core/platform/ui_state.cpp
-    src/core/platform/screenshot_service.h
-    src/core/platform/screenshot_service.cpp
+    ${ZALOS_SCREENSHOT_SRC}
     src/core/network/sticker_store.h
     src/core/network/sticker_store.cpp
     src/core/network/pin_board.h
@@ -300,17 +327,22 @@ set(ZALOS_APP_SOURCES
     src/core/platform/icon_image_provider.cpp
     src/core/platform/dependency_report.cpp
     src/core/platform/file_picker.h
-    src/core/platform/file_picker.cpp
+    ${ZALOS_FILE_PICKER_SRC}
     src/core/platform/qml_singletons.h
 )
 
+if(ANDROID)
+endif()
 qt_add_library(zalos_app STATIC ${ZALOS_APP_SOURCES})
+if(ANDROID)
+    set_target_properties(zalos_app PROPERTIES AUTOUIC OFF)
+endif()
 set_target_properties(zalos_app PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(zalos_app PRIVATE $<$<CONFIG:Release>:-Os>)
 endif()
 
-set_source_files_properties(src/qml/common/Theme.qml src/qml/common/I18n.qml src/qml/common/ImageViewerState.qml src/qml/common/UiWindow.qml src/qml/common/MediaSource.qml src/qml/common/JsonField.qml
+set_source_files_properties(src/qml/common/Theme.qml src/qml/common/I18n.qml src/qml/common/ImageViewerState.qml src/qml/common/UiWindow.qml src/qml/common/MediaSource.qml
     PROPERTIES
         QT_QML_SINGLETON_TYPE TRUE
 )
@@ -352,7 +384,6 @@ qt_add_qml_module(zalos_app
         src/qml/chat/ChatVoiceCard.qml
         src/qml/chat/ChatCallCard.qml
         src/qml/common/Theme.qml
-        src/qml/common/JsonField.qml
         src/qml/common/UiWindow.qml
         src/qml/auth/LoginView.qml
         src/qml/settings/SettingsModal.qml
@@ -361,7 +392,6 @@ qt_add_qml_module(zalos_app
         src/qml/settings/SettingsAboutTab.qml
         src/qml/settings/SettingsGeneralTab.qml
         src/qml/settings/SettingsAppearanceTab.qml
-        src/qml/settings/SettingsNavigationTab.qml
         src/qml/settings/SettingsChatTab.qml
         src/qml/settings/SettingsNotificationsTab.qml
         src/qml/settings/SettingsPrivacyTab.qml
@@ -373,12 +403,12 @@ qt_add_qml_module(zalos_app
         src/qml/settings/SettingsSegmentedOption.qml
         src/qml/settings/SettingsPreviewOption.qml
         src/qml/settings/SettingsSoundPicker.qml
+        src/qml/modals/ScreenshotPreviewModal.qml
         src/qml/modals/UserProfileModal.qml
         src/qml/common/ZConfirmDialog.qml
         src/qml/modals/AddFriendModal.qml
         src/qml/modals/CreateGroupModal.qml
         src/qml/modals/GroupCallPickerModal.qml
-        src/qml/modals/ScreenshotPreviewModal.qml
         src/qml/chat/ConversationInfoPanel.qml
         src/qml/chat/EmojiPickerPopup.qml
         src/qml/sidebar/ContactsView.qml
@@ -480,8 +510,26 @@ endif()
 target_link_libraries(zalos_app PUBLIC
     zalos_core_common
 )
+if(ANDROID)
+    target_link_libraries(zalos_app PUBLIC Qt6::Widgets)
+endif()
 
 qt_add_executable(zalos src/main.cpp)
+if(ANDROID)
+    set_target_properties(zalos PROPERTIES
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/packaging/android"
+        QT_ANDROID_PACKAGE_NAME "dev.cpfriend1721994.zalos"
+        # The call engines are exec()'d from nativeLibraryDir; they must be
+        # extracted from the APK (extractNativeLibs / useLegacyPackaging).
+        QT_ANDROID_LEGACY_PACKAGING TRUE
+        QT_ANDROID_APP_NAME "Zalos"
+        QT_ANDROID_APP_ICON "zalos"
+        QT_ANDROID_VERSION_CODE "1"
+        QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
+        QT_ANDROID_MIN_SDK_VERSION "26"
+        QT_ANDROID_EXTRA_LIBS "/opt/zalos-android-sysroot/lib/libssl_3.so;/opt/zalos-android-sysroot/lib/libcrypto_3.so;/opt/zalos-android-sysroot/lib/libopenh264.so"
+    )
+endif()
 set_target_properties(zalos PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(zalos PRIVATE $<$<CONFIG:Release>:-Os>)
@@ -495,33 +543,59 @@ if(UNIX AND NOT APPLE)
     target_link_options(zalos PRIVATE -Wl,--as-needed -Wl,-z,relro,-z,now)
 endif()
 
-install(TARGETS zalos
-    BUNDLE DESTINATION .
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
+if(ANDROID)
+    install(TARGETS zalos LIBRARY DESTINATION .)
+else()
+    install(TARGETS zalos
+        BUNDLE DESTINATION .
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+endif()
 
-set(ZCALL_BUILD_TESTS ${BUILD_TESTING} CACHE BOOL "" FORCE)
-add_subdirectory(engines/zcall-cpp)
-add_custom_target(zalos_call_audio_beside_engine ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:zalos-call-audio> $<TARGET_FILE_DIR:zalos-call>
-    DEPENDS zalos-call zalos-call-audio
-    VERBATIM)
+if(NOT ANDROID)
+    set(ZCALL_BUILD_TESTS ${BUILD_TESTING} CACHE BOOL "" FORCE)
+    add_subdirectory(engines/zcall-cpp)
+    add_custom_target(zalos_call_audio_beside_engine ALL
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:zalos-call-audio> $<TARGET_FILE_DIR:zalos-call>
+        DEPENDS zalos-call zalos-call-audio
+        VERBATIM)
+else()
+    # Android ships the call engines as exec-able "lib*.so" binaries in the
+    # APK's native lib dir (Android permits exec() from nativeLibraryDir).
+    set(ZCALL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(ZCALL_BUILD_ENGINE ON CACHE BOOL "" FORCE)
+    set(ZCALL_BUILD_AUDIO ON CACHE BOOL "" FORCE)
+    add_subdirectory(engines/zcall-cpp)
+    set(ZALOS_ANDROID_ENGINE_DIR "${CMAKE_BINARY_DIR}/android-engines")
+    file(MAKE_DIRECTORY "${ZALOS_ANDROID_ENGINE_DIR}")
+    add_custom_target(zalos_android_engines ALL
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:zalos-call>" "${ZALOS_ANDROID_ENGINE_DIR}/libzalos-call.so"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:zalos-call-audio>" "${ZALOS_ANDROID_ENGINE_DIR}/libzalos-call-audio.so"
+        DEPENDS zalos-call zalos-call-audio
+        VERBATIM)
+    add_dependencies(zalos zalos_android_engines)
+    set_property(TARGET zalos APPEND PROPERTY
+        QT_ANDROID_EXTRA_LIBS
+            "${CMAKE_BINARY_DIR}/android-engines/libzalos-call.so"
+            "${CMAKE_BINARY_DIR}/android-engines/libzalos-call-audio.so")
+endif()
 
-install(FILES assets/zalos.desktop
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
-)
-
-install(FILES assets/metainfo/io.github.cpfriend1721994.zalos.metainfo.xml
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo
-)
-
-install(FILES assets/icons/zalos.svg
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
-)
+if(NOT ANDROID)
+    install(FILES assets/zalos.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+    )
+    install(FILES assets/metainfo/io.github.cpfriend1721994.zalos.metainfo.xml
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo
+    )
+    install(FILES assets/icons/zalos.svg
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+    )
+endif()
 
 install(FILES assets/fonts/ZalosEmoji-CBDT.ttf assets/fonts/NotoSans-VF.ttf assets/fonts/NotoSans-OFL.txt
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/zalos/fonts
-)
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/zalos/fonts)
 
 install(FILES LICENSE THIRD_PARTY_NOTICES.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/zalos
@@ -639,10 +713,7 @@ if(BUILD_TESTING)
     add_dependencies(test_system zalos)
     target_precompile_headers(test_system REUSE_FROM zalos_test_pch)
     target_link_libraries(test_system PRIVATE zalos_test_pch zalos_appplugin)
-    add_test(NAME test_system_ui_0 COMMAND test_system --suite=ui --shard=0/4)
-    add_test(NAME test_system_ui_1 COMMAND test_system --suite=ui --shard=1/4)
-    add_test(NAME test_system_ui_2 COMMAND test_system --suite=ui --shard=2/4)
-    add_test(NAME test_system_ui_3 COMMAND test_system --suite=ui --shard=3/4)
+    add_test(NAME test_system_ui COMMAND test_system --suite=ui)
     add_test(NAME test_system_chat COMMAND test_system --suite=chat)
     add_test(NAME test_system_social COMMAND test_system --suite=social)
     add_test(NAME test_system_data COMMAND test_system --suite=data)

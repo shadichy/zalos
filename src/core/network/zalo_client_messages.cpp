@@ -2,6 +2,9 @@
 #include "zalo_client_internal.h"
 #include "bank_catalog.h"
 #include "platform/app_settings.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_bridge.h"
+#endif
 #include "json_view.h"
 #include "guarded_network_access_manager.h"
 
@@ -690,6 +693,8 @@ Models::MessageItem ZaloClient::toMessageItem(const QJsonObject& msg, bool isGro
 }
 
 void ZaloClient::handleIncomingMessages(const QJsonArray& messages, bool isGroup, bool isOld) {
+    qWarning("[zalos] incoming msgs: n=%d group=%d old=%d cur=%s", messages.size(), int(isGroup), int(isOld),
+             qPrintable(m_currentConvId));
     if (isOld) setSyncing(false);
     if (!isOld && m_readPointSyncTimer && m_readPointSyncTimer->isActive()) {
         const qint64 untilDeadline = kReadPointMaxWaitMs - m_readPointSyncFirstAsk.elapsed();
@@ -826,8 +831,10 @@ void ZaloClient::handleIncomingMessages(const QJsonArray& messages, bool isGroup
         bool numericId = false;
         const qulonglong numericMsgId = item.id.toULongLong(&numericId);
         const bool alreadyRead = numericId && numericMsgId > 0 && numericMsgId <= readPointOf(threadId);
-        const bool unread = fresh && !quiet && (threadId != m_currentConvId || !m_windowVisible) && !alreadyRead;
-        if (fresh && !unread && numericId && numericMsgId > 0 && threadId == m_currentConvId && m_windowVisible) {
+        const bool unread = fresh && !quiet
+            && (threadId != m_currentConvId || !windowEffectivelyVisible()) && !alreadyRead;
+        if (fresh && !unread && numericId && numericMsgId > 0 && threadId == m_currentConvId
+            && windowEffectivelyVisible()) {
             advanceReadPoint(threadId, item.id);
         }
         bool hasMention = false;
@@ -845,12 +852,28 @@ void ZaloClient::handleIncomingMessages(const QJsonArray& messages, bool isGroup
             if (threadId != m_currentConvId && !isThreadMuted(threadId)) m_hiddenChats->markUnread(item.ts);
         } else if (fresh && !isThreadMuted(threadId)) {
             const auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
-            const bool focused = app && app->focusWindow();
+            bool focused = app && app->focusWindow();
+#ifdef ZALOS_PLATFORM_ANDROID
+            // The Qt window stays "focused" even when the activity is in the
+            // background; use the real activity state instead.
+            focused = !Platform::Android::appBackgrounded();
+#endif
             const bool callRinging = m_calls
                 && (m_calls->phase() == QLatin1String("incoming") || m_calls->phase() == QLatin1String("outgoing"));
             if (threadId != m_currentConvId || !focused) {
+#ifdef ZALOS_PLATFORM_ANDROID
+                qWarning("[zalos] notify gate: conv=%s bg=%d focused=%d sound=%d newmsg=%d",
+                         qPrintable(threadId), int(Platform::Android::appBackgrounded()), int(focused),
+                         int(m_notifySound), int(m_notifyNewMessage));
+#endif
                 if (m_notifySound && !callRinging) pendingSound = true;
+#ifdef ZALOS_PLATFORM_ANDROID
+                // On mobile a message for another conversation should notify even
+                // while the app is foreground — the user is reading another chat.
+                if (m_notifyNewMessage && (!focused || threadId != m_currentConvId)) {
+#else
                 if (m_notifyNewMessage && !focused) {
+#endif
                     const QString title = isGroup ? m_groups.value(threadId).name : senderDisplay;
                     const QString body = (isGroup && item.messageType != QLatin1String("system") && !senderDisplay.isEmpty())
                                              ? (senderDisplay + QStringLiteral(": ") + preview)
@@ -918,7 +941,7 @@ void ZaloClient::handleIncomingMessages(const QJsonArray& messages, bool isGroup
     if (!byThread.isEmpty()) evictColdThreads();
     trimMessageCaches();
     sendDeliveredReceipts(receiptCandidates, isGroup);
-    if (m_windowVisible && byThread.contains(m_currentConvId)) {
+    if (windowEffectivelyVisible() && byThread.contains(m_currentConvId)) {
         sendSeenForCurrent();
         emit conversationStatusChanged();
     }

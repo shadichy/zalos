@@ -855,7 +855,15 @@ void ZrtcMedia::stop() {
 }
 
 void ZrtcMedia::startAudio() {
-    const QString exec = QCoreApplication::applicationDirPath() + QStringLiteral("/zalos-call-audio");
+    // Embedded engine (Android): the audio engine lives in the host's native
+    // lib dir, passed through the environment.
+    QString dir = qEnvironmentVariable("ZCALL_LIB_DIR");
+    if (dir.isEmpty()) dir = QCoreApplication::applicationDirPath();
+    QString exec = dir + QStringLiteral("/zalos-call-audio");
+    if (!QFileInfo(exec).isExecutable()) {
+        const QString androidName = dir + QStringLiteral("/libzalos-call-audio.so");
+        if (QFileInfo(androidName).isExecutable()) exec = androidName;
+    }
     if (!QFileInfo(exec).isExecutable()) {
         zlog(QStringLiteral("media: audio engine missing: %1").arg(exec));
         return;
@@ -898,6 +906,17 @@ void ZrtcMedia::startAudio() {
         }
         proc->deleteLater();
     });
+    // Android: the audio engine links Qt; point the dynamic linker at the
+    // host app's native lib dir (ZCALL_LIB_DIR is set by the embedder).
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    const QString libDir = qEnvironmentVariable("ZCALL_LIB_DIR");
+    if (!libDir.isEmpty()) {
+        env.insert(QStringLiteral("LD_LIBRARY_PATH"),
+                   libDir + QStringLiteral(":") + env.value(QStringLiteral("LD_LIBRARY_PATH")));
+        env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+        env.insert(QStringLiteral("QT_PLUGIN_PATH"), libDir);
+    }
+    proc->setProcessEnvironment(env);
     proc->start(exec, args);
     if (m_muted) setMute(true);
     if (m_speakerOff) setSpeaker(true);

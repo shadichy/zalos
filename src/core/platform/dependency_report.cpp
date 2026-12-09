@@ -5,7 +5,9 @@
 #include "multimedia_support.h"
 
 #include <QCoreApplication>
+#ifndef ZALOS_PLATFORM_ANDROID
 #include <QDBusConnection>
+#endif
 #include <QDir>
 #include <QFileInfo>
 #include <QImageReader>
@@ -113,7 +115,7 @@ QList<Line> collect() {
     auto& h264 = Call::OpenH264::instance();
     out.append({"openh264", h264.available() ? h264.version() : QStringLiteral("missing (") + h264.unavailableReason() + ")"});
 
-    out.append({"dbus-session", yesNo(QDBusConnection::sessionBus().isConnected())});
+    out.append({"dbus-session", QStringLiteral("n/a (android)")});
 
     const QString engine = Call::CallBridge::findEngine();
     out.append({"call-engine", engine.isEmpty() ? QStringLiteral("missing") : engine});

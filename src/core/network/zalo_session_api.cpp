@@ -561,7 +561,8 @@ bool ZaloSession::syncV2AckOf(const QJsonObject& frame, QString* reqId, int* err
 
 bool ZaloSession::sendSyncV2Request(const QString& syncId, const QJsonObject& syncData) {
     Q_UNUSED(syncId)
-    const bool wsReady = m_ws && m_ws->state() == QAbstractSocket::ConnectedState;
+    // The WS lives on the realtime worker thread; readiness is an atomic.
+    const bool wsReady = m_realtimeReady;
     if (wsReady) {
         sendWs(590, 0, {{"data", syncData}}, QStringLiteral("reqId"));
     }
@@ -569,7 +570,8 @@ bool ZaloSession::sendSyncV2Request(const QString& syncId, const QJsonObject& sy
 }
 
 void ZaloSession::sendSyncV2Release(const QString& syncId, int reason) {
-    m_syncV2ReleaseReqId.clear();
+    QMetaObject::invokeMethod(m_wsHost, [this, syncId, reason]() { m_syncV2ReleaseReqId.clear(); Q_UNUSED(syncId); Q_UNUSED(reason); },
+                              Qt::QueuedConnection);
     if (syncId.isEmpty()) return;
     sendWs(591, 0,
            {{"data", QJsonObject{{"syncId", syncId}, {"toDevice", 0}, {"reason", reason}}}},
