@@ -346,6 +346,9 @@ Rectangle {
             tip: I18n.t("Chụp màn hình", "Capture screenshot") + (ZaloClient.screenshotShortcut.count > 0 ? " (" + ZaloClient.screenshotShortcut.primary + ")" : "")
             active: snipMenu.opened
             onHoveredChanged: {
+                // Touch: a press reports "hovered" and the release clears it, so hover
+                // would open the menu and immediately schedule its close.
+                if (mainWindow.isMobile) return;
                 if (hovered) {
                     if (!snipMenu.opened) snipMenu.open();
                 } else {
@@ -353,7 +356,12 @@ Rectangle {
                 }
             }
             onClicked: {
-                if (!snipMenu.opened) snipMenu.open();
+                if (mainWindow.isMobile) {
+                    if (snipMenu.opened) snipMenu.close();
+                    else snipMenu.open();
+                } else if (!snipMenu.opened) {
+                    snipMenu.open();
+                }
             }
         }
 
@@ -442,7 +450,7 @@ Rectangle {
         Timer {
             id: accountLeaveTimer
             interval: 220
-            onTriggered: if (!avatarMouse.containsMouse && !accountMenuHover.hovered) accountMenu.close()
+            onTriggered: if (!mainWindow.isMobile && !avatarMouse.containsMouse && !accountMenuHover.hovered) accountMenu.close()
         }
         function scheduleClose(): void {
             accountLeaveTimer.restart();
@@ -452,7 +460,7 @@ Rectangle {
             spacing: Theme.dp(2)
             HoverHandler {
                 id: accountMenuHover
-                onHoveredChanged: if (!hovered) accountLeaveTimer.restart()
+                onHoveredChanged: if (!mainWindow.isMobile && !hovered) accountLeaveTimer.restart()
             }
 
                 Rectangle {
@@ -564,7 +572,7 @@ Rectangle {
         Timer {
             id: snipLeaveTimer
             interval: 220
-            onTriggered: if (!snipButton.hovered && !snipMenuHover.hovered) snipMenu.close()
+            onTriggered: if (!mainWindow.isMobile && !snipButton.hovered && !snipMenuHover.hovered) snipMenu.close()
         }
         function scheduleClose(): void {
             snipLeaveTimer.restart();
@@ -574,7 +582,7 @@ Rectangle {
             spacing: Theme.dp(2)
             HoverHandler {
                 id: snipMenuHover
-                onHoveredChanged: if (!hovered) snipLeaveTimer.restart()
+                onHoveredChanged: if (!mainWindow.isMobile && !hovered) snipLeaveTimer.restart()
             }
 
                 ZMenuHeader {
@@ -634,7 +642,7 @@ Rectangle {
         Timer {
             id: bizLeaveTimer
             interval: 220
-            onTriggered: if (!bizButton.hovered && !bizMenuHover.hovered) bizMenu.close()
+            onTriggered: if (!mainWindow.isMobile && !bizButton.hovered && !bizMenuHover.hovered) bizMenu.close()
         }
         function scheduleClose(): void {
             bizLeaveTimer.restart();
@@ -644,7 +652,7 @@ Rectangle {
             spacing: Theme.dp(2)
             HoverHandler {
                 id: bizMenuHover
-                onHoveredChanged: if (!hovered) bizLeaveTimer.restart()
+                onHoveredChanged: if (!mainWindow.isMobile && !hovered) bizLeaveTimer.restart()
             }
 
                 ZMenuHeader {

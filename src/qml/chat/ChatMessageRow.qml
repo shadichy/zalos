@@ -1372,7 +1372,8 @@ Item {
                             }
                         }
                         Loader {
-                            active: reactionRow.canReact && (rowHover.hovered || msgRow.quickReactBarOpen)
+                            active: reactionRow.canReact && (rowHover.hovered || msgRow.quickReactBarOpen
+                                                             || (msgRow.touchMode && msgRow.touchActionsOpen))
                             visible: active
                             sourceComponent: Rectangle {
                                 id: quickLikeButton
@@ -1398,18 +1399,28 @@ Item {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
+                                        // Touch: there is no hover to reveal the full picker, so
+                                        // a tap opens it and the emoji row does the reacting.
+                                        if (msgRow.touchMode) {
+                                            if (quickReactBar.visible) quickReactBar.close();
+                                            else quickReactBar.open();
+                                            return;
+                                        }
                                         ZaloClient.reactToMessage(msgRow.msgId, ZaloClient.defaultReaction);
                                         quickReactBar.close();
                                     }
                                 }
                                 Timer {
                                     interval: 350
-                                    running: quickLikeMouse.containsMouse && !quickReactBar.visible
+                                    running: quickLikeMouse.containsMouse && !msgRow.touchMode && !quickReactBar.visible
                                     onTriggered: quickReactBar.open()
                                 }
                                 Timer {
                                     interval: 250
-                                    running: quickReactBar.visible && !quickLikeMouse.containsMouse && !quickReactBarHover.hovered
+                                    // Touch: containsMouse clears on release, which would close
+                                    // the picker the moment it appears; only hover manages it.
+                                    running: quickReactBar.visible && !msgRow.touchMode
+                                             && !quickLikeMouse.containsMouse && !quickReactBarHover.hovered
                                     onTriggered: quickReactBar.close()
                                 }
                                 ZPopupMenu {

@@ -2294,10 +2294,21 @@ Rectangle {
                             iconName: "more_horiz"
                             iconFilled: false
                             onHoveredChanged: {
+                                // Touch: a press briefly reports "hovered" and the release
+                                // clears it, so hover must never open or close this menu on
+                                // mobile — the tap handler below toggles it instead.
+                                if (mainWindow.isMobile) return;
                                 if (hovered && root.composerCompact && !(root.composerMoreMenuItem && root.composerMoreMenuItem.opened)) root.openComposerMore(attachButton);
                                 else if (!hovered && root.composerMoreMenuItem) root.composerMoreMenuItem.scheduleClose();
                             }
-                            onClicked: root.openComposerMore(attachButton)
+                            onClicked: {
+                                // Touch has no hover to close with, so the same button toggles.
+                                if (mainWindow.isMobile && root.composerMoreMenuItem && root.composerMoreMenuItem.opened) {
+                                    root.composerMoreMenuItem.close();
+                                    return;
+                                }
+                                root.openComposerMore(attachButton);
+                            }
                         }
 
                     Item {
@@ -2566,10 +2577,19 @@ Rectangle {
                             Layout.alignment: Qt.AlignVCenter
                             iconName: "sticker"
                             onHoveredChanged: {
+                                // Touch: hover flips on press and back off on release, which
+                                // would open and immediately dismiss the picker.
+                                if (mainWindow.isMobile) return;
                                 if (hovered && root.composerCompact && !root.emojiPickerOpen) root.openEmojiPicker(0);
                                 else if (!hovered && root.emojiPickerOpen) emojiLeaveTimer.restart();
                             }
-                            onClicked: root.openEmojiPicker(0)
+                            onClicked: {
+                                if (mainWindow.isMobile && root.emojiPickerOpen) {
+                                    root.closeEmojiPicker();
+                                    return;
+                                }
+                                root.openEmojiPicker(0);
+                            }
                         }
 
                         ComposerSendButtons {
@@ -2683,7 +2703,7 @@ Rectangle {
     Timer {
         id: emojiLeaveTimer
         interval: 220
-        onTriggered: if (!emojiButton.hovered && !emojiPickerHover.hovered && !root.emojiSearchFocused()) root.closeEmojiPicker()
+        onTriggered: if (!mainWindow.isMobile && !emojiButton.hovered && !emojiPickerHover.hovered && !root.emojiSearchFocused()) root.closeEmojiPicker()
     }
     Connections {
         target: ZaloClient
@@ -3092,7 +3112,7 @@ Rectangle {
         Timer {
             id: leaveTimer
             interval: 220
-            onTriggered: if (!attachButton.hovered && !menuHover.hovered) composerMoreMenu.close()
+            onTriggered: if (!mainWindow.isMobile && !attachButton.hovered && !menuHover.hovered) composerMoreMenu.close()
         }
         Connections {
             target: ZaloClient
@@ -3108,7 +3128,7 @@ Rectangle {
             spacing: Theme.dp(2)
             HoverHandler {
                 id: menuHover
-                onHoveredChanged: if (!hovered) leaveTimer.restart()
+                onHoveredChanged: if (!mainWindow.isMobile && !hovered) leaveTimer.restart()
             }
             ZMenuRow {
                 icon: "image"

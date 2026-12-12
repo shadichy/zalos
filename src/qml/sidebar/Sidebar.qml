@@ -896,13 +896,21 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.openFilterMenu("label")
+                    onClicked: {
+                        if (mainWindow.isMobile) {
+                            if (typeFilterMenu.opened && root.filterMode === "label") typeFilterMenu.close();
+                            else root.openFilterMenu("label");
+                            return;
+                        }
+                        root.openFilterMenu("label");
+                    }
                     Timer {
                         id: labelOpenTimer
                         interval: 180
-                        onTriggered: if (labelFilterMouse.containsMouse) root.openFilterMenu("label")
+                        onTriggered: if (!mainWindow.isMobile && labelFilterMouse.containsMouse) root.openFilterMenu("label")
                     }
                     onContainsMouseChanged: {
+                        if (mainWindow.isMobile) return;
                         if (containsMouse) labelOpenTimer.restart();
                         else {
                             labelOpenTimer.stop();
@@ -954,8 +962,17 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.openFilterMenu("type")
+                    onClicked: {
+                        // Touch: hover never sticks, so the tap toggles the menu.
+                        if (mainWindow.isMobile) {
+                            if (typeFilterMenu.opened && root.filterMode === "type") typeFilterMenu.close();
+                            else root.openFilterMenu("type");
+                            return;
+                        }
+                        root.openFilterMenu("type");
+                    }
                     onContainsMouseChanged: {
+                        if (mainWindow.isMobile) return;
                         if (containsMouse) root.openFilterMenu("type");
                         else typeFilterMenu.scheduleClose();
                     }
@@ -980,7 +997,7 @@ Rectangle {
                     Timer {
                         id: filterLeaveTimer
                         interval: 220
-                        onTriggered: if (!typeFilterMouse.containsMouse && !labelFilterMouse.containsMouse && !filterMenuHover.hovered) typeFilterMenu.close()
+                        onTriggered: if (!mainWindow.isMobile && !typeFilterMouse.containsMouse && !labelFilterMouse.containsMouse && !filterMenuHover.hovered) typeFilterMenu.close()
                     }
                     function scheduleClose(): void {
                         filterLeaveTimer.restart();
@@ -1003,7 +1020,7 @@ Rectangle {
                         boundsBehavior: Flickable.StopAtBounds
                         HoverHandler {
                             id: filterMenuHover
-                            onHoveredChanged: if (!hovered) filterLeaveTimer.restart()
+                            onHoveredChanged: if (!mainWindow.isMobile && !hovered) filterLeaveTimer.restart()
                         }
 
                         Loader {
@@ -1559,7 +1576,7 @@ Rectangle {
         Timer {
             id: labelSubLeaveTimer
             interval: 220
-            onTriggered: if (!labelParentHover.hovered && !labelSubHover.hovered) labelSubMenu.close()
+            onTriggered: if (!mainWindow.isMobile && !labelParentHover.hovered && !labelSubHover.hovered) labelSubMenu.close()
         }
         function scheduleClose(): void {
             labelSubLeaveTimer.restart();
@@ -1569,7 +1586,7 @@ Rectangle {
             spacing: Theme.dp(2)
             HoverHandler {
                 id: labelSubHover
-                onHoveredChanged: if (!hovered) labelSubLeaveTimer.restart()
+                onHoveredChanged: if (!mainWindow.isMobile && !hovered) labelSubLeaveTimer.restart()
             }
             Repeater {
                 model: (labelSubMenu.opened && ZaloClient.labels.loaded) ? ZaloClient.labelRows.rows : 0
@@ -1667,6 +1684,9 @@ Rectangle {
                 HoverHandler {
                     id: labelParentHover
                     onHoveredChanged: {
+                        // Touch: hover flips on press and off on release, which would
+                        // open the submenu and immediately schedule its close.
+                        if (mainWindow.isMobile) return;
                         if (hovered) root.openLabelSubMenu();
                         else labelSubMenu.scheduleClose();
                     }

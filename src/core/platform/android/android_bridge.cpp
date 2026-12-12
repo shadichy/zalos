@@ -4,6 +4,8 @@
 #include "android_bridge.h"
 
 #include <QJniEnvironment>
+
+#include <iterator>
 #include <QJniObject>
 #include <QHash>
 #include <QMutex>
@@ -94,7 +96,7 @@ void initBridge() {
         {"notifyReply", "(ILjava/lang/String;)V", reinterpret_cast<void*>(nativeNotifyReply)},
         {"notificationPermission", "(Z)V", reinterpret_cast<void*>(nativeNotificationPermission)},
     };
-    env.registerNativeMethods(kBridgeClass, methods, 3);
+    env.registerNativeMethods(kBridgeClass, methods, int(std::size(methods)));
 }
 
 // ---- registration hooks used by the implementing classes ---------------------
