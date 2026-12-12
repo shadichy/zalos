@@ -13,6 +13,10 @@
 #include <QThreadPool>
 #include <QUuid>
 
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_bridge.h"
+#endif
+
 #include <functional>
 
 namespace Zalos::Core::Network {
@@ -476,6 +480,15 @@ void ZaloClient::setWindowVisible(bool visible) {
         m_presenceTimer->stop();
     }
 }
+
+#ifdef ZALOS_PLATFORM_ANDROID
+// The Qt window stays "visible" while the activity is backgrounded; the
+// Android activity state decides whether the user can actually see messages
+// (and therefore whether they count as read / get Seen receipts).
+bool ZaloClient::windowEffectivelyVisible() const {
+    return m_windowVisible && !Platform::Android::appBackgrounded();
+}
+#endif
 
 void ZaloClient::rememberMessageId(const QString& msgId) {
     constexpr int kMaxRecentIds = 5000;

@@ -473,30 +473,6 @@ void ScreenshotService::finishCaptureFailed(const QString& noticeText) {
     if (!noticeText.isEmpty()) emit noticeRequested(noticeText);
 }
 
-void ScreenshotService::cancelCapture() {
-    ++m_captureToken;
-    m_countdownTimer.stop();
-    disconnectPortal();
-    if (m_activeProcess) {
-        m_activeProcess->kill();
-        m_activeProcess->deleteLater();
-        m_activeProcess.clear();
-    }
-    if (!m_pendingTempFile.isEmpty()) {
-        QFile::remove(m_pendingTempFile);
-        m_pendingTempFile.clear();
-    }
-    const bool shouldRestore = m_windowHiddenForCapture;
-    const bool wasBusy = m_busy || m_countdownSeconds > 0;
-    m_busy = false;
-    m_countdownSeconds = 0;
-    m_pendingTarget = PendingTarget::None;
-    m_pendingHideWindow = false;
-    m_windowHiddenForCapture = false;
-    if (wasBusy) emit stateChanged();
-    if (shouldRestore) emit restoreWindowRequested();
-}
-
 #ifndef ZALOS_PLATFORM_ANDROID
 void ScreenshotService::disconnectPortal() {
     if (m_portalRequestPath.isEmpty()) return;

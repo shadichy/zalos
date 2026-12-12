@@ -33,6 +33,7 @@ public:
     bool offline() const { return m_offline; }
     static QStringList launcherDesktopFiles() { return {}; }
     static QImage dimmedImage(const QImage& source) { return source; }
+    void setIconAppearance(bool monochrome, bool panelDark);
     void setAntiPeeking(bool on);
     void setHideStrangers(bool on);
     void setNotificationsEnabled(bool on);

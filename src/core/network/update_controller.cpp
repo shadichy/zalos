@@ -83,7 +83,6 @@ QString UpdateController::packageKind() const {
 }
 
 bool UpdateController::inAppUpdateSupported() const {
-bool UpdateController::inAppUpdateSupported() const {
 #ifdef ZALOS_PLATFORM_ANDROID
     return false;
 #else

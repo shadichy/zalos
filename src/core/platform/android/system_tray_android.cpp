@@ -26,6 +26,7 @@ void SystemTrayController::setHasMentions(bool hasMentions) { Q_UNUSED(hasMentio
 
 void SystemTrayController::setOffline(bool offline) { m_offline = offline; }
 
+void SystemTrayController::setIconAppearance(bool monochrome, bool panelDark) { Q_UNUSED(monochrome) Q_UNUSED(panelDark) }
 void SystemTrayController::setAntiPeeking(bool on) { Q_UNUSED(on) }
 void SystemTrayController::setHideStrangers(bool on) { Q_UNUSED(on) }
 void SystemTrayController::setNotificationsEnabled(bool on) { Q_UNUSED(on) }
