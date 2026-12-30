@@ -21,6 +21,9 @@ TapHandler {
         }
     }
     acceptedButtons: Qt.RightButton
+    // Touch: Android shows the native text-selection toolbar; the desktop
+    // right-click edit menu must not open there.
+    enabled: !mainWindow.isMobile
     onTapped: function(point: QEventPoint): void {
         const x = point.position.x;
         const y = point.position.y;

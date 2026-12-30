@@ -6,8 +6,12 @@ import Zalos
 Window {
     id: mainWindow
     visible: !ZaloClient.launchHidden
-    width: 1040
-    height: 680
+    // Android: the platform sizes the surface; hard desktop defaults would
+    // create a surface larger than the display and offset every touch.
+    readonly property bool isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    width: isMobile ? Screen.width : 1040
+    height: isMobile ? Screen.height : 680
+    visibility: isMobile ? Window.Maximized : Window.AutomaticVisibility
     minimumWidth: Theme.dp(360)
     minimumHeight: Theme.dp(420)
     title: "Zalos"
@@ -128,7 +132,14 @@ Window {
         UiWindow.window = mainWindow
         ZaloClient.screenshot.registerWindow(mainWindow)
         I18n.setLanguage(ZaloClient.appLanguage)
-        windowState.restore(ZaloClient.launchHidden)
+        // Mobile: the platform owns window geometry; restoring a desktop-saved
+        // frame offsets the window and desynchronizes touch mapping.
+        if (isMobile) {
+            mainWindow.x = 0
+            mainWindow.y = 0
+        } else {
+            windowState.restore(ZaloClient.launchHidden)
+        }
         ZaloClient.notifyWindowVisibility(mainWindow.visible && mainWindow.visibility !== Window.Hidden)
         mainWindow.ensureLoginWindowHeight()
     }
@@ -179,8 +190,42 @@ Window {
         mainWindow.showMinimized();
     }
 
+    // Android back button/gesture. Returns true when the press was consumed
+    // (navigation happened) and false when nothing is left to pop and the app
+    // should exit.
+    function mobileGoBack(): bool {
+        if (ImageViewerState.open) {
+            ImageViewerState.close();
+            return true;
+        }
+        if (mainWindow.anyModalOpen) {
+            ZaloClient.ui.closeTopModal();
+            return true;
+        }
+        if (mainWindow.isChatFocused) {
+            ZaloClient.openWelcomeScreen();
+            return true;
+        }
+        if (ZaloClient.currentNavigationTab !== "messages") {
+            ZaloClient.setCurrentNavigationTab("messages");
+            return true;
+        }
+        return false; // nothing left to pop: let the app exit
+    }
+
     onClosing: function(close: CloseEvent) {
         if (mainWindow.forceQuit) return;
+        if (isMobile) {
+            // On Android an accepted window close does not finish the activity;
+            // quit explicitly once navigation is exhausted.
+            if (!mainWindow.mobileGoBack()) {
+                ZaloClient.quitApp();
+                close.accepted = true;
+            } else {
+                close.accepted = false;
+            }
+            return;
+        }
         windowState.record();
         if (mainWindow.inActiveCall) {
             close.accepted = false;

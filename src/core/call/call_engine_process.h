@@ -15,6 +15,8 @@
 #include <memory>
 
 class QProcess;
+class QThread;
+class QLibrary;
 class QTcpServer;
 class QTcpSocket;
 
@@ -42,7 +44,13 @@ public:
     void stop();
     void drainRetiring();
 
-    bool isRunning() const { return m_process != nullptr; }
+    bool isRunning() const {
+#ifdef ZALOS_PLATFORM_ANDROID
+        return m_engineThread != nullptr;
+#else
+        return m_process != nullptr;
+#endif
+    }
     bool hasRetiring() const { return !m_retiringEngines.isEmpty(); }
     bool isEngineReady() const { return m_engineReady; }
     void setEngineReady(bool ready) { m_engineReady = ready; }
@@ -75,6 +83,13 @@ private:
     QString m_uiToken;
 
     QProcess* m_process{nullptr};
+#ifdef ZALOS_PLATFORM_ANDROID
+    // The engine is embedded (dlopen + worker thread) so it can run inside
+    // the APK without exec'ing a second Qt-for-Android process.
+    QThread* m_engineThread{nullptr};
+    QLibrary* m_engineLib{nullptr};
+    void (*m_engineQuitFn)(){nullptr};
+#endif
     QTcpServer* m_recvServer{nullptr};
     QTcpServer* m_sendServer{nullptr};
     QTcpServer* m_uiServer{nullptr};

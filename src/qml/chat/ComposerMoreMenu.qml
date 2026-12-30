@@ -24,6 +24,9 @@ ZHoverMenu {
     id: composerMoreMenu
     objectName: "composerMoreMenu"
     triggerHovered: composerMoreMenu.attachHovered
+    // Touch: hover never sticks, so the menu must not close when the finger
+    // lifts off the attach button.
+    closeOnLeave: !mainWindow.isMobile
     x: composerMoreMenu.toolsOnTop ? anchoredX : Theme.dp(12)
     y: composerMoreMenu.toolsOnTop ? anchoredY : Math.max(8, composerMoreMenu.composerTop - height - Theme.dp(12))
 

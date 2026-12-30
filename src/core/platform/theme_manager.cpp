@@ -320,7 +320,12 @@ void ThemeManager::setInterfaceScalePercent(int pct) {
 }
 
 void ThemeManager::recomputeUiScale() {
-    const int nextEff = m_configuredScale;
+    int nextEff = m_configuredScale;
+#ifdef ZALOS_PLATFORM_ANDROID
+    // The desktop layout is width-budgeted (e.g. a dp(368) sidebar); scaling
+    // above 100% overflows a phone screen. Allow shrinking only.
+    if (nextEff > 100) nextEff = 100;
+#endif
     const qreal nextUi = nextEff / 100.0;
     const bool changed = (m_effectiveScale != nextEff) || (std::abs(m_uiScale - nextUi) > 0.0001);
     m_effectiveScale = nextEff;

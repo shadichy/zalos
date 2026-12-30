@@ -2,6 +2,11 @@ cmake_minimum_required(VERSION 3.22)
 project(zalos VERSION 1.8.2 LANGUAGES C CXX)
 option(BUILD_TESTING "Build unit tests" ON)
 option(ZALOS_USE_MIMALLOC "Embed static mimalloc allocator in zalos" ON)
+if(ANDROID)
+    # mimalloc's static override clashes with bionic/libc++ on Android:
+    # std::string temporaries crash in operator delete.
+    set(ZALOS_USE_MIMALLOC OFF)
+endif()
 set(ZALOS_SANITIZE "" CACHE STRING "Sanitizers for every target (for example address;undefined or thread)")
 option(ZALOS_COVERAGE "Instrument every target for gcov coverage" OFF)
 option(ZALOS_UNITY_BUILD "Batch core and app sources into unity translation units" ON)
@@ -75,9 +80,17 @@ if(NOT "$ENV{ZALOS_EMULATED}" STREQUAL "1"
     endif()
 endif()
 
+if(ANDROID)
+    add_compile_definitions(ZALOS_PLATFORM_ANDROID)
+    # Qt's AUTOUIC tries to read headers like platform/ui_state.h as .ui files.
+    set(CMAKE_AUTOUIC OFF)
+endif()
+
 set(ZALOS_PLATFORM_BACKEND "auto" CACHE STRING "Platform backend: auto, linux, stub")
 if(ZALOS_PLATFORM_BACKEND STREQUAL "auto")
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(ANDROID)
+        set(ZALOS_PLATFORM_BACKEND "stub")
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set(ZALOS_PLATFORM_BACKEND "linux")
     else()
         set(ZALOS_PLATFORM_BACKEND "stub")
@@ -91,6 +104,9 @@ message(STATUS "Platform backend: ${ZALOS_PLATFORM_BACKEND}")
 set(ZALOS_QT_COMPONENTS Core Gui Qml Quick Network Svg)
 if(ZALOS_PLATFORM_BACKEND STREQUAL "linux")
     list(APPEND ZALOS_QT_COMPONENTS DBus)
+endif()
+if(ANDROID)
+    list(APPEND ZALOS_QT_COMPONENTS Widgets)
 endif()
 find_package(Qt6 6.8 REQUIRED COMPONENTS ${ZALOS_QT_COMPONENTS})
 qt_standard_project_setup()
@@ -139,6 +155,12 @@ else()
 endif()
 
 include(CheckIncludeFileCXX)
+if(ANDROID)
+    set(ZALOS_ANDROID_PREFIX "/opt/zalos-android-sysroot" CACHE PATH "Prefix of the prebuilt Android dependency sysroot")
+    set(CMAKE_REQUIRED_INCLUDES "${ZALOS_ANDROID_PREFIX}/include")
+    include_directories(SYSTEM "${ZALOS_ANDROID_PREFIX}/include")
+    link_directories("${ZALOS_ANDROID_PREFIX}/lib")
+endif()
 check_include_file_cxx(wels/codec_api.h ZALOS_HAVE_OPENH264)
 if(ZALOS_HAVE_OPENH264)
     add_compile_definitions(ZALOS_HAVE_OPENH264)
@@ -408,6 +430,15 @@ else()
     )
 endif()
 
+if(ANDROID)
+    list(APPEND ZALOS_COMMON_SOURCES
+        src/core/platform/android/android_bridge.h
+        src/core/platform/android/android_bridge.cpp
+        src/core/platform/android/android_platform.h
+        src/core/platform/android/android_platform.cpp
+    )
+endif()
+
 option(ZALOS_SYSTEM_YYJSON "Link against the system yyjson (0.8.0 or newer) instead of the bundled 0.13.0" OFF)
 if(ZALOS_SYSTEM_YYJSON)
     pkg_check_modules(ZALOS_YYJSON QUIET IMPORTED_TARGET yyjson>=0.8.0)
@@ -434,6 +465,10 @@ else()
     add_library(zalos_core_common STATIC ${ZALOS_COMMON_SOURCES} $<TARGET_OBJECTS:zalos_yyjson>)
     set(ZALOS_YYJSON_TARGET)
     set(ZALOS_YYJSON_INCLUDE_DIR third_party/yyjson)
+endif()
+if(ANDROID)
+    # Qt's AUTOUIC tries to read headers like platform/ui_state.h as .ui files.
+    set_target_properties(zalos_core_common PROPERTIES AUTOUIC OFF)
 endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(zalos_core_common PRIVATE $<$<CONFIG:Release>:-Os>)
@@ -796,6 +831,12 @@ if(ZALOS_PLATFORM_BACKEND STREQUAL "linux")
         src/core/platform/linux/file_picker_linux.cpp
         src/core/platform/linux/screenshot_service_linux.cpp
     )
+elseif(ANDROID)
+    list(APPEND ZALOS_APP_SOURCES
+        src/core/platform/android/desktop_notifications_android.cpp
+        src/core/platform/android/file_picker_android.cpp
+        src/core/platform/stub/screenshot_service_stub.cpp
+    )
 else()
     list(APPEND ZALOS_APP_SOURCES
         src/core/platform/stub/desktop_notifications_stub.cpp
@@ -1132,8 +1173,26 @@ endif()
 target_link_libraries(zalos_app PUBLIC
     zalos_core_common
 )
+if(ANDROID)
+    target_link_libraries(zalos_app PUBLIC Qt6::Widgets)
+endif()
 
 qt_add_executable(zalos src/main.cpp src/app/app_bootstrap.h src/app/app_bootstrap.cpp)
+if(ANDROID)
+    set_target_properties(zalos PROPERTIES
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/packaging/android"
+        QT_ANDROID_PACKAGE_NAME "dev.cpfriend1721994.zalos"
+        # The call engines are exec()'d from nativeLibraryDir; they must be
+        # extracted from the APK (extractNativeLibs / useLegacyPackaging).
+        QT_ANDROID_LEGACY_PACKAGING TRUE
+        QT_ANDROID_APP_NAME "Zalos"
+        QT_ANDROID_APP_ICON "zalos"
+        QT_ANDROID_VERSION_CODE "1"
+        QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
+        QT_ANDROID_MIN_SDK_VERSION "26"
+        QT_ANDROID_EXTRA_LIBS "/opt/zalos-android-sysroot/lib/libssl_3.so;/opt/zalos-android-sysroot/lib/libcrypto_3.so;/opt/zalos-android-sysroot/lib/libopenh264.so;/opt/zalos-android-sysroot/lib/libavutil.so;/opt/zalos-android-sysroot/lib/libswresample.so;/opt/zalos-android-sysroot/lib/libswscale.so;/opt/zalos-android-sysroot/lib/libavcodec.so;/opt/zalos-android-sysroot/lib/libavformat.so"
+    )
+endif()
 set_target_properties(zalos PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(zalos PRIVATE $<$<CONFIG:Release>:-Os>)
@@ -1166,17 +1225,44 @@ if(UNIX AND NOT APPLE)
     target_link_options(zalos PRIVATE -Wl,--as-needed -Wl,-z,relro,-z,now)
 endif()
 
-install(TARGETS zalos
-    BUNDLE DESTINATION .
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
+if(ANDROID)
+    install(TARGETS zalos LIBRARY DESTINATION .)
+else()
+    install(TARGETS zalos
+        BUNDLE DESTINATION .
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+endif()
 
-set(ZCALL_BUILD_TESTS ${BUILD_TESTING} CACHE BOOL "" FORCE)
-add_subdirectory(engines/zcall-cpp)
-add_custom_target(zalos_call_audio_beside_engine ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:zalos-call-audio> $<TARGET_FILE_DIR:zalos-call>
-    DEPENDS zalos-call zalos-call-audio
-    VERBATIM)
+if(ANDROID)
+    # Android ships the call engines as exec-able "lib*.so" binaries in the
+    # APK's native lib dir (Android permits exec() from nativeLibraryDir).
+    set(ZCALL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(ZCALL_BUILD_ENGINE ON CACHE BOOL "" FORCE)
+    set(ZCALL_BUILD_AUDIO ON CACHE BOOL "" FORCE)
+    add_subdirectory(engines/zcall-cpp)
+    set(ZALOS_ANDROID_ENGINE_DIR "${CMAKE_BINARY_DIR}/android-engines")
+    file(MAKE_DIRECTORY "${ZALOS_ANDROID_ENGINE_DIR}")
+    add_custom_target(zalos_android_engines ALL
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:zalos-call>" "${ZALOS_ANDROID_ENGINE_DIR}/libzalos-call.so"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:zalos-call-audio>" "${ZALOS_ANDROID_ENGINE_DIR}/libzalos-call-audio.so"
+        DEPENDS zalos-call zalos-call-audio
+        VERBATIM)
+    add_dependencies(zalos zalos_android_engines)
+    set_property(TARGET zalos APPEND PROPERTY
+        QT_ANDROID_EXTRA_LIBS
+            "${CMAKE_BINARY_DIR}/android-engines/libzalos-call.so"
+            "${CMAKE_BINARY_DIR}/android-engines/libzalos-call-audio.so")
+else()
+    set(ZCALL_BUILD_TESTS ${BUILD_TESTING} CACHE BOOL "" FORCE)
+    add_subdirectory(engines/zcall-cpp)
+    add_custom_target(zalos_call_audio_beside_engine ALL
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:zalos-call-audio> $<TARGET_FILE_DIR:zalos-call>
+        DEPENDS zalos-call zalos-call-audio
+        VERBATIM)
+endif()
 
 install(FILES assets/zalos.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications

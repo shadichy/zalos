@@ -13,6 +13,9 @@
 #include <QNetworkCookie>
 #include <QNetworkCookieJar>
 #include <QObject>
+#include <atomic>
+#include <QMutex>
+#include <QThread>
 #include <QSet>
 #include <QSize>
 #include <QStringList>
@@ -332,6 +335,9 @@ public:
     void disconnectRealtime();
     void resumeRealtime();
     bool isRealtimePaused() const { return m_replacedByOtherClient; }
+    void wsTeardown();
+    QString realtimeCookieHeader() const;
+    bool onWsThread() const;
     bool isRealtimeConnected() const { return m_realtimeReady; }
     void requestOldMessages(bool isGroup, const QString& lastMsgId = QString());
     void requestOldReactions(bool isGroup);
@@ -546,10 +552,19 @@ private:
     QTimer m_pingTimer;
     QTimer m_pongWatchdog;
     QTimer m_wsReconnectTimer;
+    QTimer m_wsProbeTimer;
     QString m_cipherKey;
     QByteArray m_cipherKeyBytes;
-    bool m_realtimeReady{false};
-    bool m_replacedByOtherClient{false};
+    // The realtime WebSocket lives on a dedicated worker thread: Qt suspends
+    // the main event loop when the activity stops (home screen), which would
+    // kill keepalives, live message push and incoming-call signaling while
+    // the app is backgrounded. Worker QThread dispatchers keep running.
+    std::atomic<bool> m_realtimeReady{false};
+    std::atomic<bool> m_replacedByOtherClient{false};
+    QThread* m_wsThread{nullptr};
+    QObject* m_wsHost{nullptr};
+    QMutex m_wsMutex;
+    QString m_wsCookieHeader;
     quint64 m_sessionGen{0};
     int m_wsUrlIndex{0};
     int m_wsReconnectAttempts{0};

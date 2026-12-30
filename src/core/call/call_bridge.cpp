@@ -1,5 +1,8 @@
 #include "base/epoch_time.h"
 #include "call_bridge.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_bridge.h"
+#endif
 
 #include "h264_codec.h"
 #include "peer_video.h"
@@ -1075,6 +1078,17 @@ void CallBridge::setSpeakerOff(bool off) {
     m_ui["speakerOff"] = off;
     emit stateChanged();
 }
+
+#ifdef ZALOS_PLATFORM_ANDROID
+void CallBridge::setSpeakerphoneOn(bool on) {
+    Platform::Android::setSpeakerphoneOn(on);
+    emit stateChanged();
+}
+
+bool CallBridge::speakerphoneOn() const {
+    return Platform::Android::speakerphoneOn();
+}
+#endif
 
 QVariantList CallBridge::peerMemberAvatars() const {
     if (!isGroup()) return {};

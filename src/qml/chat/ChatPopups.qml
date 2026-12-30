@@ -88,6 +88,9 @@ Item {
     function closeComposerMoreSoon(): void {
         if (composerMoreMenuLazy.item) (composerMoreMenuLazy.item as ComposerMoreMenu).scheduleClose();
     }
+    function closeComposerMore(): void {
+        if (composerMoreMenuLazy.item) (composerMoreMenuLazy.item as ComposerMoreMenu).close();
+    }
     function closeReactionDetails(): void { reactionPopupLazy.close(); }
     function closePinDetail(): void { pinDetailLazy.close(); }
 

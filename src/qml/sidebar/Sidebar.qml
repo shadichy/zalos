@@ -114,8 +114,19 @@ Rectangle {
         pressedScale: 1.0
         activeFocusOnTab: false
 
-        onClicked: root.openFilterMenu(filterButton.mode)
+        onClicked: {
+            // Touch: hover never sticks, so a tap must toggle the menu.
+            if (mainWindow.isMobile) {
+                if (root.filterMenuOpen && root.filterMode === filterButton.mode) root.closeFilterMenuSoon();
+                else root.openFilterMenu(filterButton.mode);
+                return;
+            }
+            root.openFilterMenu(filterButton.mode);
+        }
         onHoveredChanged: {
+            // Touch: a press reports "hovered" and the release clears it, which
+            // would open the menu and immediately schedule its close.
+            if (mainWindow.isMobile) return;
             if (!filterButton.hovered) {
                 hoverOpenTimer.stop();
                 root.closeFilterMenuSoon();
@@ -125,7 +136,7 @@ Rectangle {
         Timer {
             id: hoverOpenTimer
             interval: filterButton.hoverOpenDelay
-            onTriggered: if (filterButton.hovered) root.openFilterMenu(filterButton.mode)
+            onTriggered: if (!mainWindow.isMobile && filterButton.hovered) root.openFilterMenu(filterButton.mode)
         }
     }
 

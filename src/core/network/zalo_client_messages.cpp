@@ -12,6 +12,9 @@
 #include "platform/sound_engine.h"
 #include <QGuiApplication>
 #include "zalo_client_internal.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_bridge.h"
+#endif
 #include "link_opener.h"
 #include "bank_directory.h"
 #include "incoming_batch.h"
@@ -206,7 +209,11 @@ void ZaloClient::ingestMessage(IncomingBatch& batch, const QJsonObject& msg) {
     recordIncoming(batch, threadId, item, preview, fresh, quiet, alreadyRead);
     if (!item.isMine && item.messageType == QLatin1String("call")) batch.noticeSourcesDirty = true;
     if (!fresh || quiet || alreadyRead || alreadyAlerted) return;
+#ifdef ZALOS_PLATFORM_ANDROID
+    const bool viewing = threadId == m_currentConvId && windowEffectivelyVisible();
+#else
     const bool viewing = threadId == m_currentConvId && m_windowViewing;
+#endif
     const bool silenced = m_hiddenChats->contains(threadId) || m_conversationActions->isThreadMuted(threadId);
     if (batch.replayed && !viewing && !silenced) {
         if (!item.isRecalled) m_heldNotices->hold({threadId, batch.isGroup, item, preview});
@@ -266,7 +273,11 @@ void ZaloClient::recordIncoming(const IncomingBatch& batch, const QString& threa
         }
     }
     const qulonglong numericId = numericMessageId(item.id);
+#ifdef ZALOS_PLATFORM_ANDROID
+    const bool viewing = threadId == m_currentConvId && windowEffectivelyVisible();
+#else
     const bool viewing = threadId == m_currentConvId && m_windowViewing;
+#endif
     const bool unread = fresh && !quiet && !viewing && !alreadyRead;
     if (fresh && viewing && numericId > 0) m_readState->advancePoint(threadId, item.id);
     m_conversationModel->recordMessage(threadId, preview, prefix, item.ts, unread, unread && mentionsUser(item, m_myUid));
@@ -280,8 +291,16 @@ void ZaloClient::queueNotice(IncomingBatch& batch, const QString& threadId, cons
     if (m_conversationActions->isThreadMuted(threadId)) return;
     const auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
     const bool ringing = m_calls && (m_calls->phase() == QLatin1String("incoming") || m_calls->phase() == QLatin1String("outgoing"));
+#ifdef ZALOS_PLATFORM_ANDROID
+    // The Qt window stays "focused" while the activity is backgrounded; use the
+    // real activity state, and notify for another conversation even in the
+    // foreground — the user is reading a different chat.
+    const bool focused = !Platform::Android::appBackgrounded() && threadId == m_currentConvId;
+#else
+    const bool focused = app && app->focusWindow();
+#endif
     const NoticePlan plan = noticePlan({m_settings->notifyWhileOpen(), m_settings->notifySound(), m_settings->notifyNewMessage()},
-                                       {threadId == m_currentConvId, app && app->focusWindow(), ringing});
+                                       {threadId == m_currentConvId, focused, ringing});
     if (plan.sound) batch.playSound = true;
     if (plan.popup) {
         batch.notices.insert(threadId, noticeFor(item, m_groups.value(threadId).name, batch.isGroup, resolvedSenderName(item), preview));

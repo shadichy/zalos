@@ -13,6 +13,10 @@
 #include <utility>
 
 #include "network/zalo_crypto.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_platform.h"
+#include "platform/android/android_bridge.h"
+#endif
 
 namespace Zalos::Core::Call::CallWire {
 
@@ -42,6 +46,12 @@ QStringList engineArguments(quint16 recvPort, quint16 sendPort, quint16 uiPort, 
 }
 
 QString recordingFolder() {
+#ifdef ZALOS_PLATFORM_ANDROID
+    // Scoped storage: the shared Music folder is not writable without a
+    // permission; keep recordings in the app-specific external dir instead.
+    const QString base = Platform::Android::externalFilesDir(QStringLiteral("Music"));
+    if (!base.isEmpty()) return base + QStringLiteral("/Zalos/CallRecordings");
+#endif
     return QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + QStringLiteral("/Zalos/CallRecordings");
 }
 
@@ -53,6 +63,11 @@ QProcessEnvironment engineEnvironment(QProcessEnvironment base, const QString& t
 }
 
 QString findEngine() {
+#ifdef ZALOS_PLATFORM_ANDROID
+    // The engine is an embedded shared library in the APK's native lib dir.
+    const QString candidate = Platform::Android::nativeLibraryDir() + QStringLiteral("/libzalos-call.so");
+    return QFileInfo(candidate).isExecutable() ? candidate : QString();
+#else
     const QString app = QCoreApplication::applicationDirPath();
     QStringList candidates{app + QStringLiteral("/../libexec/zalos/zalos-call")};
 #ifdef ZALOS_CALL_BUILD_PATH
@@ -62,11 +77,16 @@ QString findEngine() {
         if (QFileInfo(candidate).isExecutable()) return QDir::cleanPath(candidate);
     }
     return {};
+#endif
 }
 
 QString audioEngineFor(const QString& callEnginePath) {
     if (callEnginePath.isEmpty()) return {};
+#ifdef ZALOS_PLATFORM_ANDROID
+    const QString candidate = QFileInfo(callEnginePath).absolutePath() + QStringLiteral("/libzalos-call-audio.so");
+#else
     const QString candidate = QFileInfo(callEnginePath).absolutePath() + QStringLiteral("/zalos-call-audio");
+#endif
     return QFileInfo(candidate).isExecutable() ? candidate : QString();
 }
 

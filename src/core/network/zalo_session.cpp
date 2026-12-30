@@ -72,42 +72,56 @@ QString sanitizeUploadFilename(const QString& name) {
 
 ZaloSession::ZaloSession(QNetworkAccessManager* nam, SessionCookieJar* jar, QObject* parent)
     : QObject(parent), m_nam(nam), m_jar(jar) {
+    // The realtime socket stack runs on its own thread so it keeps working
+    // while the activity is stopped (Qt suspends the main event loop then).
+    m_wsHost = new QObject();
+    m_wsThread = new QThread(this);
+    m_wsHost->moveToThread(m_wsThread);
+    m_wsThread->start();
+
     m_pongWatchdog.setSingleShot(true);
     connect(&m_pongWatchdog, &QTimer::timeout, this, [this]() {
-        QMetaObject::invokeMethod(this, [this, ws = QPointer<RealtimeSocket>(m_ws)]() {
-            if (!ws || ws != m_ws) return;
-            const bool wasReady = m_realtimeReady;
-            m_ws = nullptr;
-            m_pingTimer.stop();
-            m_realtimeReady = false;
-            m_cipherKey.clear();
-            m_cipherKeyBytes.clear();
-            m_serverQueues.clear();
-            m_pullPages.clear();
-            m_pullRequested.clear();
-            ws->disconnect(this);
-            ws->close();
-            ws->deleteLater();
-            if (wasReady) emit realtimeStateChanged(false);
-            if (m_replacedByOtherClient || m_secretKey.isEmpty()) return;
-            const QJsonArray all = m_loginInfo.value("zpw_ws").toArray();
-            m_wsUrlIndex = all.isEmpty() ? 0 : (m_wsUrlIndex + 1) % all.size();
-            scheduleWsReconnect();
-        }, Qt::QueuedConnection);
-    });
+        if (QThread::currentThread() != m_wsThread) return;
+        const QPointer<RealtimeSocket> ws = m_ws;
+        if (!ws) return;
+        const bool wasReady = m_realtimeReady;
+        m_ws = nullptr;
+        m_pingTimer.stop();
+        m_realtimeReady = false;
+        m_cipherKey.clear();
+        m_cipherKeyBytes.clear();
+        m_serverQueues.clear();
+        m_pullPages.clear();
+        m_pullRequested.clear();
+        ws->disconnect(this);
+        ws->close();
+        ws->deleteLater();
+        if (wasReady) emit realtimeStateChanged(false);
+        if (m_replacedByOtherClient || m_secretKey.isEmpty()) return;
+        const QJsonArray all = m_loginInfo.value("zpw_ws").toArray();
+        m_wsUrlIndex = all.isEmpty() ? 0 : (m_wsUrlIndex + 1) % all.size();
+        scheduleWsReconnect();
+    }, Qt::DirectConnection);
 
     m_pingTimer.setSingleShot(false);
     connect(&m_pingTimer, &QTimer::timeout, this, [this]() {
         sendWs(2, 1, QJsonObject{{"eventId", QDateTime::currentMSecsSinceEpoch()}}, QString());
+        // Re-arm the queue pulls: the server only delivers live events to a
+        // connection with an active pull chain, which expires when the app is
+        // backgrounded (this is what made background notifications dead).
+        pullServerQueues();
         m_pongWatchdog.start(Timeouts::kPongWatchdogMs);
-    });
+    }, Qt::DirectConnection);
 
     m_wsReconnectTimer.setSingleShot(true);
-    connect(&m_wsReconnectTimer, &QTimer::timeout, this, &ZaloSession::connectRealtime);
+    connect(&m_wsReconnectTimer, &QTimer::timeout, this, &ZaloSession::connectRealtime, Qt::DirectConnection);
 
     m_queueCursorSaveTimer.setSingleShot(true);
     m_queueCursorSaveTimer.setInterval(15000);
-    connect(&m_queueCursorSaveTimer, &QTimer::timeout, this, &ZaloSession::saveQueueCursors);
+    connect(&m_queueCursorSaveTimer, &QTimer::timeout, this, &ZaloSession::saveQueueCursors, Qt::DirectConnection);
+
+    for (QTimer* t : {&m_pingTimer, &m_pongWatchdog, &m_wsReconnectTimer, &m_queueCursorSaveTimer})
+        t->moveToThread(m_wsThread);
     if (auto* app = QCoreApplication::instance()) {
         connect(app, &QCoreApplication::aboutToQuit, this, &ZaloSession::flushQueueCursors);
     }
@@ -118,6 +132,7 @@ void ZaloSession::reset() {
     setReplacedByOtherClient(false);
     m_wsReconnectTimer.stop();
     disconnectRealtime();
+    wsTeardown();
     m_pendingWsFrames.clear();
     auto waiters = std::move(m_uploadWaiters);
     m_uploadWaiters.clear();

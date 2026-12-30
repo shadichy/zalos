@@ -405,6 +405,12 @@ public:
     void setWindowVisible(bool visible);
     void setWindowViewing(bool viewing);
     bool windowViewingForTesting() const { return m_windowViewing; }
+#ifdef ZALOS_PLATFORM_ANDROID
+    // The Qt window stays "visible" while the activity is backgrounded;
+    // the Android activity state decides whether the user can actually see
+    // messages (so they count as read / get Seen receipts).
+    bool windowEffectivelyVisible() const;
+#endif
 
 
 
@@ -457,6 +463,9 @@ public:
     QString composerSendHint() const;
     void showRendererFallbackNotice(const QString& kind);
     Q_INVOKABLE void restartApp();
+    // Android: finish the activity (an accepted window close does not end the
+    // Qt activity on Android, so the back handler quits explicitly).
+    Q_INVOKABLE void quitApp();
 
     QString appVersion() const;
     QString qtRuntimeVersion() const;

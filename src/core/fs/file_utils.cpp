@@ -2,6 +2,9 @@
 #include "base/file_name_policy.h"
 #include <QDateTime>
 #include <QFileInfo>
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_platform.h"
+#endif
 #include <QDir>
 #include <QCoreApplication>
 
@@ -98,6 +101,10 @@ QString FileUtils::urlLauncher() {
 
 bool FileUtils::openUrlDetached(const QString& url, const QString& failureFile) {
     if (url.isEmpty()) return false;
+#ifdef ZALOS_PLATFORM_ANDROID
+    Q_UNUSED(failureFile)
+    return QDesktopServices::openUrl(QUrl(url));
+#else
     const QString launcher = urlLauncher();
     const QString sh = QStandardPaths::findExecutable(QStringLiteral("sh"));
     if (launcher.isEmpty() || sh.isEmpty()) return false;
@@ -111,10 +118,14 @@ bool FileUtils::openUrlDetached(const QString& url, const QString& failureFile) 
     proc.setStandardOutputFile(QProcess::nullDevice());
     proc.setStandardErrorFile(QProcess::nullDevice());
     return proc.startDetached();
+#endif
 }
 
 bool FileUtils::openLocalPath(const QString& path) {
     if (path.isEmpty()) return false;
+#ifdef ZALOS_PLATFORM_ANDROID
+    return Platform::Android::openPath(path);
+#else
 #ifdef Q_OS_LINUX
     if (!sandboxed()) {
         const QString xdgOpen = QStandardPaths::findExecutable(QStringLiteral("xdg-open"));
@@ -131,6 +142,7 @@ bool FileUtils::openLocalPath(const QString& path) {
     }
 #endif
     return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+#endif
 }
 
 QString FileUtils::uniqueFilePath(const QString& dir, const QString& fileName) {

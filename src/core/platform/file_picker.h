@@ -60,6 +60,10 @@ public:
                                         const QString& currentPath);
     static void setUnavailableHandler(std::function<void()> handler);
 
+    // Android only: completes a SAF pick started by open(). Called by the JNI
+    // bridge from PlatformBridge.pickResult.
+    void androidFinish(const QList<QUrl>& urls) { finish(urls); }
+
 signals:
     void titleChanged();
     void nameFiltersChanged();

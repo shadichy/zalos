@@ -1,4 +1,7 @@
 #include "media_saver.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_bridge.h"
+#endif
 
 #include "base/app_settings.h"
 #include "base/file_name_policy.h"
@@ -196,6 +199,14 @@ void MediaSaver::saveMedia(const QString& url, const QString& destinationFileUrl
                         + QStringLiteral(" (%1)").arg(err(error, 0)));
             return;
         }
+#ifdef ZALOS_PLATFORM_ANDROID
+        // Photos and videos go straight into the gallery (no SAF dialog).
+        if (Platform::Android::saveMediaToGallery(dest, QFileInfo(dest).fileName())) {
+            QFile::remove(dest);
+            notice(t("Đã lưu vào thư viện ảnh", "Saved to your gallery"));
+            return;
+        }
+#endif
         notice(t("Đã lưu vào ", "Saved to ") + dest);
     });
 }
@@ -258,6 +269,14 @@ void MediaSaver::savePhoto(const QString& url, const QString& destinationFileUrl
                                + QStringLiteral(" (%1)").arg(guard->err(result.error, 0)));
             return;
         }
+#ifdef ZALOS_PLATFORM_ANDROID
+        // Photos go straight into the gallery (no SAF dialog).
+        if (Platform::Android::saveMediaToGallery(result.path, QFileInfo(result.path).fileName())) {
+            QFile::remove(result.path);
+            guard->notice(guard->t("Đã lưu vào thư viện ảnh", "Saved to your gallery"));
+            return;
+        }
+#endif
         guard->notice((result.keptOriginal
                                 ? guard->t("Không đổi được định dạng, đã lưu ảnh gốc vào ",
                                            "Couldn't convert the picture, saved the original to ")

@@ -125,7 +125,7 @@ Rectangle {
         return true;
     }
 
-    Keys.onEscapePressed: function(event: KeyEvent): void { event.accepted = root.compactBack(); }
+    Keys.onEscapePressed: function(event: KeyEvent): void { event.accepted = !mainWindow.isMobile && root.compactBack(); }
 
     Connections {
         target: messageList
@@ -943,11 +943,23 @@ Rectangle {
                 if (messageList.stickToBottom || messageList.distanceToEnd < 48) followEndTimer.restart();
             }
             onMoreRequested: function(anchor: Item): void { root.openComposerMore(anchor); }
+            onCloseMoreRequested: popups.closeComposerMore()
             onAttachHoveredChanged: {
+                // Touch: a press reports "hovered" and the release clears it, so
+                // hover must never open or close the attach menu on mobile.
+                if (mainWindow.isMobile) return;
                 if (!composerBox.attachHovered) popups.closeComposerMoreSoon();
             }
-            onEmojiRequested: root.openEmojiPicker(0)
+            onEmojiRequested: {
+                // Touch has no hover to close with, so the same button toggles.
+                if (mainWindow.isMobile && root.emojiPickerOpen) {
+                    root.closeEmojiPicker();
+                    return;
+                }
+                root.openEmojiPicker(0);
+            }
             onEmojiHoveredChanged: {
+                if (mainWindow.isMobile) return;
                 if (composerBox.emojiHovered && !root.emojiPickerOpen) root.openEmojiPicker(0);
                 else if (!composerBox.emojiHovered && root.emojiPickerOpen) emojiLeaveTimer.restart();
             }
@@ -1064,11 +1076,15 @@ Rectangle {
     Timer {
         id: emojiLeaveTimer
         interval: 220
-        onTriggered: if (!composerBox.emojiHovered && !root.emojiPopupHovered && !root.emojiSearchFocused()) root.closeEmojiPicker()
+        onTriggered: if (!mainWindow.isMobile && !composerBox.emojiHovered && !root.emojiPopupHovered && !root.emojiSearchFocused()) root.closeEmojiPicker()
     }
     Connections {
         target: ZaloClient
         function onUserInputReceived(): void {
+            // Desktop: close the hover-opened picker once the user types in the
+            // composer. On mobile the picker is explicitly opened and typing in
+            // its own search bar must not dismiss it.
+            if (mainWindow.isMobile) return;
             if (root.emojiPickerOpen && !root.emojiSearchFocused()
                     && !(root.activeEmojiPicker !== null && root.emojiPopupHovered)) root.closeEmojiPicker();
         }
@@ -1084,7 +1100,11 @@ Rectangle {
             width: Math.min(Theme.dp(380), root.chatColumnWidth - 32)
             height: Math.min(root.height - 32, Theme.dp(420))
             padding: 0
-            closePolicy: ZPopupBase.CloseOnEscape | ZPopupBase.CloseOnPressOutside
+            // Android synthesizes Escape when the IME opens (focusing the search
+            // bar); CloseOnEscape would instantly close the picker, so drop it on
+            // mobile — outside presses still dismiss it.
+            closePolicy: mainWindow.isMobile ? ZPopupBase.CloseOnPressOutside
+                                             : (ZPopupBase.CloseOnEscape | ZPopupBase.CloseOnPressOutside)
             Component.onCompleted: emojiPopup.open()
             onClosed: {
                 root.emojiPopupHovered = false;
@@ -1099,7 +1119,7 @@ Rectangle {
                     id: emojiPickerHover
                     onHoveredChanged: {
                         root.emojiPopupHovered = emojiPickerHover.hovered;
-                        if (!emojiPickerHover.hovered) emojiLeaveTimer.restart();
+                        if (!mainWindow.isMobile && !emojiPickerHover.hovered) emojiLeaveTimer.restart();
                     }
                 }
                 Component.onCompleted: {
@@ -1204,6 +1224,9 @@ Rectangle {
         objectName: "compactBackArea"
         anchors.fill: parent
         z: 100
+        // Desktop-only affordance (mouse back button). On Android this handler
+        // fires for plain touch taps, instantly dismissing the conversation.
+        enabled: !mainWindow.isMobile
 
         TapHandler {
             acceptedButtons: Qt.BackButton

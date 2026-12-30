@@ -1,4 +1,7 @@
 #include "zalo_client_internal.h"
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_platform.h"
+#endif
 #include "app_preferences.h"
 #include "call/call_bridge.h"
 #include "models/rich_composer.h"
@@ -101,6 +104,15 @@ void ZaloClient::showRendererFallbackNotice(const QString& kind) {
 
 void ZaloClient::restartApp() {
     emit restartRequested();
+}
+
+void ZaloClient::quitApp() {
+    // finishActivity() ends the Android activity; QGuiApplication::quit() alone
+    // does not end the Qt activity on Android.
+#ifdef ZALOS_PLATFORM_ANDROID
+    Platform::Android::finishActivity();
+#endif
+    QGuiApplication::quit();
 }
 
 QString ZaloClient::appVersion() const {

@@ -188,7 +188,8 @@ bool ZaloSession::syncV2AckOf(const QJsonObject& frame, QString* reqId, int* err
 
 bool ZaloSession::sendSyncV2Request(const QString& syncId, const QJsonObject& syncData) {
     Q_UNUSED(syncId)
-    const bool wsReady = m_realtimeReady && m_ws && m_ws->state() == QAbstractSocket::ConnectedState;
+    // The WS lives on the realtime worker thread; readiness is an atomic.
+    const bool wsReady = m_realtimeReady.load();
     if (wsReady) {
         sendWs(590, 0, {{"data", syncData}}, QStringLiteral("reqId"));
     }

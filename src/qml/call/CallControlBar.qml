@@ -113,11 +113,24 @@ Item {
             onClicked: ZaloClient.calls.accept(false)
         }
         PillButton {
-            visible: bar.active
+            visible: bar.active && !mainWindow.isMobile
             iconName: ZaloClient.calls.speakerOff ? "volume_off" : "volume"
             activeDanger: !!(ZaloClient.calls.speakerOff)
             tooltip: ZaloClient.calls.speakerOff ? I18n.t("Bật loa", "Speaker on") : I18n.t("Tắt loa", "Speaker off")
             onClicked: ZaloClient.calls.setSpeakerOff(!ZaloClient.calls.speakerOff)
+        }
+        PillButton {
+            objectName: "callSpeakerBtn"
+            // Mobile: earpiece/speaker routing replaces the desktop device
+            // pickers (Android audio routing is app-wide via AudioManager).
+            visible: mainWindow.isMobile
+                     && (bar.phase === "connected" || bar.phase === "connecting"
+                         || bar.phase === "outgoing" || bar.phase === "ringing")
+            iconName: ZaloClient.calls.speakerphoneOn ? "volume_up" : "volume_off"
+            activeAccent: ZaloClient.calls.speakerphoneOn
+            tooltip: ZaloClient.calls.speakerphoneOn ? I18n.t("Tắt loa ngoài", "Speakerphone off")
+                                                    : I18n.t("Loa ngoài", "Speakerphone")
+            onClicked: ZaloClient.calls.setSpeakerphoneOn(!ZaloClient.calls.speakerphoneOn)
         }
         PillButton {
             visible: bar.phase === "connected" && !ZaloClient.calls.isVideo && !ZaloClient.calls.isGroup
@@ -132,6 +145,20 @@ Item {
             activeDanger: !(ZaloClient.calls.capture.cameraOn)
             tooltip: ZaloClient.calls.capture.cameraOn ? I18n.t("Tắt camera", "Turn off camera") : I18n.t("Bật camera", "Turn on camera")
             onClicked: ZaloClient.calls.capture.setCamera(!ZaloClient.calls.capture.cameraOn)
+        }
+        PillButton {
+            objectName: "callFlipCameraBtn"
+            // Mobile: flip between the front and back camera.
+            visible: mainWindow.isMobile && !!(ZaloClient.calls.isVideo) && ZaloClient.calls.capture.cameraOn
+            iconName: "flip_camera"
+            tooltip: I18n.t("Đổi camera", "Switch camera")
+            onClicked: {
+                const dev = ZaloClient.calls.devices;
+                const count = dev.labels("camera", QString()).length;
+                if (count < 2) return;
+                const next = (dev.indexOf("camera", dev.selectedCameraId) + 1) % count;
+                dev.selectCameraDevice(dev.idAt("camera", next));
+            }
         }
         PillButton {
             visible: !!(ZaloClient.calls.isVideo && ZaloClient.calls.videoSupported) && bar.phase === "connected"

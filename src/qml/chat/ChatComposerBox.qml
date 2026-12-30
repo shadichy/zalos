@@ -20,6 +20,7 @@ Rectangle {
     readonly property bool emojiHovered: emojiButton.hovered
 
     signal moreRequested(Item anchor)
+    signal closeMoreRequested()
     signal emojiRequested()
     signal formatMenuRequested(string kind, Item anchor)
     signal listPageRequested(int direction)
@@ -264,8 +265,14 @@ Rectangle {
                 Layout.leftMargin: Theme.dp(6)
                 iconName: "more_horiz"
                 iconFilled: false
-                onHoveredChanged: if (attachButton.hovered && !composer.moreMenuOpen) composer.moreRequested(attachButton)
-                onClicked: composer.moreRequested(attachButton)
+                onHoveredChanged: if (!mainWindow.isMobile && attachButton.hovered && !composer.moreMenuOpen) composer.moreRequested(attachButton)
+                onClicked: {
+                    if (mainWindow.isMobile && composer.moreMenuOpen) {
+                        composer.closeMoreRequested();
+                        return;
+                    }
+                    composer.moreRequested(attachButton);
+                }
             }
 
             Item {

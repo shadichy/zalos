@@ -1,5 +1,9 @@
 #include "sound_engine.h"
 
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_bridge.h"
+#endif
+
 #include "base/app_settings.h"
 #include "core/media/miniaudio_engine.h"
 #include "core/media/z_media_player.h"
@@ -166,6 +170,19 @@ QString SoundEngine::renderToFile(const QString& key) {
 }
 
 QVariantList SoundEngine::systemSounds() {
+#ifdef ZALOS_PLATFORM_ANDROID
+    {
+        QVariantList out;
+        for (const bool ringtone : {false, true}) {
+            const QString theme = ringtone ? QStringLiteral("Ringtone") : QStringLiteral("Notification");
+            for (const auto& sound : Android::listSystemSounds(ringtone)) {
+                out.append(QVariantMap{{"key", "system:" + sound.uri},
+                                       {"label", QStringLiteral("%1 \u00b7 %2").arg(theme, sound.title)}});
+            }
+        }
+        return out;
+    }
+#endif
     static const QStringList extensions = {"*.oga", "*.ogg", "*.wav", "*.flac", "*.mp3"};
     QVariantList out;
     QSet<QString> seen;
@@ -207,7 +224,14 @@ QVariantList SoundEngine::systemSounds() {
 
 bool SoundEngine::isValidKey(const QString& kind, const QString& key) {
     if (key == QLatin1String("none") && kind == QLatin1String("ringback")) return true;
-    if (isSystemKey(key)) return QFile::exists(key.mid(7));
+    if (isSystemKey(key)) {
+#ifdef ZALOS_PLATFORM_ANDROID
+        // Android system sounds are content:// URIs probed via the JNI bridge.
+        return key.mid(7).startsWith(QLatin1String("content:"));
+#else
+        return QFile::exists(key.mid(7));
+#endif
+    }
     return (kind == QLatin1String("ringtone") || kind == QLatin1String("ringback"))
                ? ringtoneKeys().contains(key)
                : notificationKeys().contains(key);

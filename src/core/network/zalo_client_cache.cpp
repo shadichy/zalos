@@ -43,6 +43,10 @@
 #include <QThreadPool>
 #include <QTimer>
 
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_bridge.h"
+#endif
+
 #include <functional>
 #include <limits>
 
@@ -696,6 +700,12 @@ void ZaloClient::setWindowVisible(bool visible) {
     }
     m_presence->updateOwnStatus();
 }
+
+#ifdef ZALOS_PLATFORM_ANDROID
+bool ZaloClient::windowEffectivelyVisible() const {
+    return m_windowViewing && !Platform::Android::appBackgrounded();
+}
+#endif
 
 void ZaloClient::setWindowViewing(bool viewing) {
     if (m_windowViewing == viewing) return;

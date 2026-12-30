@@ -150,6 +150,12 @@ public:
     Q_INVOKABLE void setRecording(bool on);
     Q_INVOKABLE bool openRecordingsFolder() const;
     Q_INVOKABLE void setSpeakerOff(bool off);
+#ifdef ZALOS_PLATFORM_ANDROID
+    // Earpiece/speaker routing replaces the desktop device pickers on mobile.
+    Q_PROPERTY(bool speakerphoneOn READ speakerphoneOn WRITE setSpeakerphoneOn NOTIFY stateChanged)
+    Q_INVOKABLE void setSpeakerphoneOn(bool on);
+    Q_INVOKABLE bool speakerphoneOn() const;
+#endif
 
     void injectUiLineForTesting(const QByteArray& line) { onUiLine(line); }
     void injectEngineFrameForTesting(const QJsonObject& frame) { onEngineFrame(frame); }

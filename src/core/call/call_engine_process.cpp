@@ -2,14 +2,19 @@
 #include "call_engine_process.h"
 
 #include <QDir>
+#include <QLibrary>
 #include <QJsonDocument>
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QStandardPaths>
+#include <QThread>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
 #include <QUuid>
+#ifdef ZALOS_PLATFORM_ANDROID
+#include "platform/android/android_platform.h"
+#endif
 
 #include <utility>
 
@@ -144,6 +149,52 @@ bool CallEngineProcess::start(const Callbacks& callbacks) {
     acceptOn(m_sendServer, 1);
     acceptOn(m_uiServer, 2);
 
+#ifdef ZALOS_PLATFORM_ANDROID
+    // The engine is embedded (see engines/zcall-cpp/engine/src/main.cpp): a
+    // standalone exec'd Qt-for-Android binary cannot initialize because
+    // QtCore's JNI integration requires a JVM. dlopen the engine and run its
+    // entry on a dedicated thread; IPC stays on the localhost sockets.
+    if (!m_engineLib) {
+        m_engineLib = new QLibrary(Platform::Android::nativeLibraryDir() + QStringLiteral("/libzalos-call.so"), this);
+    }
+    if (!m_engineLib->load()) {
+        qWarning() << "CallEngineProcess: cannot load engine lib" << m_engineLib->errorString();
+        stop();
+        if (callbacks.onStartFailed) callbacks.onStartFailed();
+        return false;
+    }
+    using EngineEntry = int (*)(int, char**);
+    const auto entry = reinterpret_cast<EngineEntry>(m_engineLib->resolve("zcall_engine_main"));
+    m_engineQuitFn = reinterpret_cast<void (*)()>(m_engineLib->resolve("zcall_engine_quit"));
+    if (!entry || !m_engineQuitFn) {
+        qWarning() << "CallEngineProcess: engine entry symbols missing";
+        stop();
+        if (callbacks.onStartFailed) callbacks.onStartFailed();
+        return false;
+    }
+    qputenv("ZCALL_LIB_DIR", Platform::Android::nativeLibraryDir().toLocal8Bit());
+    qputenv("ZCALL_RECORD_DIR", CallWire::recordingFolder().toLocal8Bit());
+    QStringList args = CallWire::engineArguments(m_recvServer->serverPort(), m_sendServer->serverPort(),
+                                                m_uiServer->serverPort(), m_keyFilePath);
+    args << QStringLiteral("--token") << m_token << QStringLiteral("--ui-token") << m_uiToken;
+    auto* thread = QThread::create([entry, args]() {
+        std::vector<std::string> storage;
+        storage.push_back("zalos-call");
+        for (const QString& a : args) storage.push_back(a.toStdString());
+        std::vector<char*> argv;
+        argv.reserve(storage.size());
+        for (auto& arg : storage) argv.push_back(arg.data());
+        entry(int(argv.size()), argv.data());
+    });
+    m_engineThread = thread;
+    connect(thread, &QThread::finished, this, [this, self, gen, thread, callbacks]() {
+        if (!self || gen != m_engineGen || thread != m_engineThread) return;
+        m_engineThread = nullptr;
+        if (callbacks.onProcessFinished) callbacks.onProcessFinished();
+    });
+    thread->start();
+    return true;
+#else
     m_process = new QProcess(this);
     m_process->setProcessChannelMode(QProcess::ForwardedErrorChannel);
     QProcess* proc = m_process;
@@ -159,6 +210,7 @@ bool CallEngineProcess::start(const Callbacks& callbacks) {
     m_process->start(m_enginePath, CallWire::engineArguments(m_recvServer->serverPort(), m_sendServer->serverPort(),
                                                              m_uiServer->serverPort(), m_keyFilePath));
     return true;
+#endif
 }
 
 void CallEngineProcess::retireEngine(QProcess* p) {
@@ -197,12 +249,22 @@ bool CallEngineProcess::deferUntilRetired(std::function<void()> startFn) {
 
 void CallEngineProcess::stop() {
     ++m_engineGen;
+#ifdef ZALOS_PLATFORM_ANDROID
+    if (m_engineThread) {
+        QThread* t = m_engineThread;
+        m_engineThread = nullptr;
+        t->disconnect(this);
+        if (m_engineQuitFn) m_engineQuitFn();
+        connect(t, &QThread::finished, t, [t]() { t->deleteLater(); });
+    }
+#else
     if (m_process) {
         QProcess* p = m_process;
         m_process = nullptr;
         p->disconnect(this);
         retireEngine(p);
     }
+#endif
     for (QPointer<QTcpSocket>* sock : {&m_recvSocket, &m_sendSocket, &m_uiSocket}) {
         if (*sock) {
             (*sock)->disconnect(this);
